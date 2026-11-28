@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\BusinessLocation;
+use App\Services\StaffLoginTotpService;
 use App\User;
 use App\Utils\ModuleUtil;
 use DB;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Yajra\DataTables\Facades\DataTables;
@@ -443,6 +445,40 @@ class ManageUserController extends Controller
     }
 
     /**
+     * Clear Google Authenticator so the next staff sign-in enrolls again.
+     * Open web sessions for that user end. API tokens are left in place.
+     *
+     * @param  int  $id
+     * @return \Illuminate\Http\Response
+     */
+    public function resetAuthenticator($id)
+    {
+        $notAllowed = $this->moduleUtil->notAllowedInDemo();
+        if (! empty($notAllowed)) {
+            return $notAllowed;
+        }
+
+        if (! auth()->user()->can('user.update')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $business_id = request()->session()->get('user.business_id');
+        $user = User::where('business_id', $business_id)->findOrFail($id);
+
+        app(StaffLoginTotpService::class)->reset($user);
+
+        Log::info('Staff authenticator reset', [
+            'actor_id' => auth()->id(),
+            'user_id' => $user->id,
+        ]);
+
+        return redirect()->back()->with('status', [
+            'success' => 1,
+            'msg' => __('lang_v1.authenticator_reset_done'),
+        ]);
+    }
+
+    /**
      * Signes in from user id
      *
      * @param  int  $id
@@ -462,6 +498,7 @@ class ManageUserController extends Controller
         }
 
         Auth::loginUsingId($id);
+        session(['staff_auth_at' => now()->getTimestamp()]);
 
         return redirect()->route('home');
     }

@@ -100,6 +100,16 @@ Route::middleware(['setData'])->group(function () {
         Route::post('login/otp/verify', [LoginController::class, 'verifyOtp'])
             ->middleware('throttle:auth-otp-verify')
             ->name('login.otp.verify');
+        Route::get('login/authenticator', [LoginController::class, 'showAuthenticator'])
+            ->name('login.totp');
+        Route::post('login/authenticator', [LoginController::class, 'verifyAuthenticator'])
+            ->middleware('throttle:auth-totp')
+            ->name('login.totp.verify');
+        Route::post('login/authenticator/regenerate', [LoginController::class, 'regenerateAuthenticator'])
+            ->middleware('throttle:auth-totp')
+            ->name('login.totp.regenerate');
+        Route::post('login/authenticator/cancel', [LoginController::class, 'cancelAuthenticator'])
+            ->name('login.totp.cancel');
         Route::post('logout', [LoginController::class, 'logout'])->name('logout');
 
         Route::get('register', [RegisterController::class, 'showRegistrationForm'])->name('register');
@@ -327,6 +337,8 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
 
     Route::resource('roles', RoleController::class);
 
+    Route::post('users/{id}/reset-authenticator', [ManageUserController::class, 'resetAuthenticator'])
+        ->name('users.reset-authenticator');
     Route::resource('users', ManageUserController::class);
 
     Route::resource('group-taxes', GroupTaxController::class);

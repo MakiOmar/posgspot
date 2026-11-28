@@ -28,7 +28,10 @@ class StaffLoginOtpTest extends TestCase
         parent::setUp();
         Mail::fake();
         Event::fake([MessageLogged::class]);
-        config(['auth_otp.login_method' => 'otp']);
+        config([
+            'auth_otp.login_method' => 'otp',
+            'auth_otp.totp_required' => false,
+        ]);
 
         if (! Business::whereKey($this->businessId)->exists()) {
             $this->markTestSkipped('No business in database.');

@@ -25,7 +25,74 @@
                         </h2>
                     </div>
 
-                    @if ($loginStep === 'password')
+                    @if ($loginStep === 'authenticator')
+                        @if (! empty($authenticatorEnrolling))
+                            <p class="tw-text-xs md:tw-text-sm tw-text-gray-500 tw-text-center tw-m-0">
+                                @lang('lang_v1.authenticator_scan_hint')
+                            </p>
+                            @if (! empty($authenticatorQr))
+                                <div class="tw-flex tw-justify-center">
+                                    <div class="tw-bg-white tw-p-3 tw-rounded-lg tw-ring-1 tw-ring-gray-200">
+                                        <img src="{{ $authenticatorQr }}" width="200" height="200" alt="@lang('lang_v1.authenticator_qr_alt')">
+                                    </div>
+                                </div>
+                            @endif
+                            @if (! empty($authenticatorSecret))
+                                <p class="tw-text-xs md:tw-text-sm tw-text-gray-500 tw-text-center tw-m-0">
+                                    @lang('lang_v1.authenticator_manual_key')<br>
+                                    <code class="tw-inline-block tw-mt-1 tw-px-2 tw-py-1 tw-bg-gray-100 tw-rounded tw-tracking-widest tw-text-black">{{ $authenticatorSecret }}</code>
+                                </p>
+                            @endif
+                        @else
+                            <p class="tw-text-xs md:tw-text-sm tw-text-gray-500 tw-text-center tw-m-0">
+                                @lang('lang_v1.authenticator_enter_hint')
+                            </p>
+                        @endif
+
+                        <form method="POST" action="{{ route('login.totp.verify') }}" id="login-form" data-otp-form>
+                            {{ csrf_field() }}
+                            <div class="form-group has-feedback {{ $errors->has('code') ? ' has-error' : '' }}">
+                                <label class="tw-dw-form-control">
+                                    <div class="tw-dw-label">
+                                        <span class="tw-text-xs md:tw-text-sm tw-font-medium tw-text-black">@lang('lang_v1.authenticator_code')</span>
+                                    </div>
+                                    <input
+                                        class="tw-border tw-border-[#D1D5DA] tw-outline-none tw-h-12 tw-bg-transparent tw-rounded-lg tw-px-3 tw-font-medium tw-text-black placeholder:tw-text-gray-500 placeholder:tw-font-medium"
+                                        id="authenticator-code" type="text" inputmode="numeric" maxlength="16"
+                                        name="code" required autofocus
+                                        autocomplete="one-time-code"
+                                        placeholder="@lang('lang_v1.authenticator_code_placeholder')" />
+                                    @if ($errors->has('code'))
+                                        <span class="help-block">
+                                            <strong>{{ $errors->first('code') }}</strong>
+                                        </span>
+                                    @endif
+                                </label>
+                            </div>
+                            <button type="submit"
+                                class="tw-bg-gradient-to-r tw-from-indigo-500 tw-to-blue-500 tw-h-12 tw-rounded-xl tw-text-sm md:tw-text-base tw-text-white tw-font-semibold tw-w-full tw-max-w-full mt-2 hover:tw-from-indigo-600 hover:tw-to-blue-600 focus:tw-outline-none focus:tw-ring-2 focus:tw-ring-blue-500 focus:tw-ring-offset-2 active:tw-from-indigo-700 active:tw-to-blue-700">
+                                @lang('lang_v1.verify_and_sign_in')
+                            </button>
+                        </form>
+
+                        @if (! empty($authenticatorEnrolling))
+                            <form method="POST" action="{{ route('login.totp.regenerate') }}" class="tw-mt-2" data-otp-form>
+                                {{ csrf_field() }}
+                                <button type="submit"
+                                    class="tw-h-12 tw-rounded-xl tw-text-sm md:tw-text-base tw-font-semibold tw-w-full tw-max-w-full tw-border tw-border-[#D1D5DA] tw-bg-white tw-text-black hover:tw-bg-gray-50">
+                                    @lang('lang_v1.authenticator_new_qr')
+                                </button>
+                            </form>
+                        @endif
+
+                        <form method="POST" action="{{ route('login.totp.cancel') }}" class="tw-mt-2">
+                            {{ csrf_field() }}
+                            <button type="submit"
+                                class="tw-text-sm tw-font-medium tw-text-gray-500 hover:tw-text-gray-700 tw-w-full tw-bg-transparent tw-border-0">
+                                @lang('lang_v1.authenticator_start_over')
+                            </button>
+                        </form>
+                    @elseif ($loginStep === 'password')
                         <form method="POST" action="{{ route('login.submit') }}" id="login-form">
                             {{ csrf_field() }}
 
@@ -207,6 +274,7 @@
                         @endif
                     @endif
 
+                    @if ($loginStep !== 'authenticator')
                     <div class="tw-flex tw-items-center tw-flex-col">
                         @if (!($request->segment(1) == 'business' && $request->segment(2) == 'register'))
                             @if (config('constants.allow_registration'))
@@ -217,6 +285,7 @@
                             @endif
                         @endif
                     </div>
+                    @endif
                 </div>
             </div>
         </div>

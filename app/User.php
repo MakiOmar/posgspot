@@ -32,7 +32,7 @@ class User extends Authenticatable
      * @var array
      */
     protected $hidden = [
-        'password', 'remember_token', 'login_otp_hash',
+        'password', 'remember_token', 'login_otp_hash', 'totp_secret',
     ];
 
     /**
@@ -40,6 +40,10 @@ class User extends Authenticatable
      */
     protected $casts = [
         'login_otp_expires_at' => 'datetime',
+        'totp_secret' => 'encrypted',
+        'totp_confirmed_at' => 'datetime',
+        'totp_last_timestamp' => 'integer',
+        'auth_revoked_at' => 'datetime',
     ];
 
     // change api guard to web

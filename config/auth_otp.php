@@ -7,10 +7,23 @@
  * - otp      — email code only (production-safe default after theft hardening)
  * - password — username + password only
  * - both     — password by default; switch to OTP via ?method=otp (and back)
+ *
+ * STAFF_LOGIN_TOTP: after email OTP or username/password succeeds, require a
+ * Google Authenticator code. First sign-in enrolls; later sign-ins challenge.
+ * POST /api/login (machine tokens) is not affected.
  */
 $method = strtolower(trim((string) env('STAFF_LOGIN_METHOD', 'otp')));
 if (! in_array($method, ['otp', 'password', 'both'], true)) {
     $method = 'otp';
+}
+
+$totpRaw = env('STAFF_LOGIN_TOTP');
+$totpRequired = $totpRaw === null || $totpRaw === ''
+    ? true
+    : filter_var($totpRaw, FILTER_VALIDATE_BOOLEAN);
+$totpIssuer = trim((string) env('STAFF_LOGIN_TOTP_ISSUER', 'Games Spot POS'));
+if ($totpIssuer === '') {
+    $totpIssuer = 'Games Spot POS';
 }
 
 return [
@@ -39,4 +52,19 @@ return [
 
     /** Lockout window in minutes after too many password failures. */
     'password_decay_minutes' => max(1, (int) env('AUTH_PASSWORD_DECAY_MINUTES', 1)),
+
+    /**
+     * Staff web login must finish with a Google Authenticator code.
+     * Unset or empty STAFF_LOGIN_TOTP stays on. Set false only as a break-glass.
+     */
+    'totp_required' => $totpRequired,
+
+    /** Name shown in the authenticator app. Distinct from the accounts app issuer. */
+    'totp_issuer' => $totpIssuer,
+
+    /** Minutes a half-finished sign-in may wait on the authenticator step. */
+    'totp_pending_minutes' => max(1, (int) env('STAFF_LOGIN_TOTP_PENDING_MINUTES', 10)),
+
+    /** Wrong authenticator codes before the sign-in must start over. */
+    'totp_max_attempts' => max(1, (int) env('STAFF_LOGIN_TOTP_MAX_ATTEMPTS', 5)),
 ];

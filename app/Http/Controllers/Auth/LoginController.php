@@ -6,10 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Providers\RouteServiceProvider;
 use App\Rules\ReCaptcha;
 use App\Services\StaffLoginOtpService;
+use App\Services\StaffLoginTotpService;
+use App\User;
 use App\Utils\BusinessUtil;
 use App\Utils\ModuleUtil;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
@@ -32,7 +35,8 @@ class LoginController extends Controller
     public function __construct(
         BusinessUtil $businessUtil,
         ModuleUtil $moduleUtil,
-        private StaffLoginOtpService $otpService
+        private StaffLoginOtpService $otpService,
+        private StaffLoginTotpService $totp,
     ) {
         $this->middleware('guest')->except('logout');
         $this->businessUtil = $businessUtil;
@@ -77,17 +81,9 @@ class LoginController extends Controller
         }
 
         if (Auth::attempt($this->credentials($request), false)) {
-            $request->session()->put('auth.password_confirmed_at', time());
             $this->clearLoginAttempts($request);
 
-            $user = Auth::user();
-            if ($response = $this->authenticated($request, $user)) {
-                return $response;
-            }
-
-            $request->session()->regenerate();
-
-            return redirect()->intended($this->redirectTo());
+            return $this->completeFirstFactor($request, Auth::user());
         }
 
         $this->incrementLoginAttempts($request);
@@ -174,16 +170,117 @@ class LoginController extends Controller
                 ->withErrors($e->errors());
         }
 
-        Auth::login($user);
         $request->session()->forget('login_otp_email');
-        $request->session()->regenerate();
-        $request->session()->put('auth.password_confirmed_at', time());
 
-        if ($response = $this->authenticated($request, $user)) {
-            return $response;
+        return $this->completeFirstFactor($request, $user);
+    }
+
+    /**
+     * QR setup on first sign-in, or a 6-digit challenge after that.
+     */
+    public function showAuthenticator()
+    {
+        $user = $this->totp->pendingUser();
+        if ($user === null) {
+            return redirect('/login')->with('status', [
+                'success' => 0,
+                'msg' => __('lang_v1.authenticator_sign_in_again'),
+            ]);
         }
 
-        return redirect()->intended($this->redirectTo());
+        $enrolling = $user->totp_confirmed_at === null;
+        $secret = $enrolling ? $this->totp->provision($user) : null;
+
+        return response()
+            ->view('auth.login', [
+                'loginStep' => 'authenticator',
+                'authenticatorEnrolling' => $enrolling,
+                'authenticatorQr' => $enrolling ? $this->totp->qrDataUri($user, $secret) : null,
+                'authenticatorSecret' => $enrolling ? $this->totp->formatSecret($secret) : null,
+                'loginMethod' => $this->loginMethod(),
+                'passwordLoginEnabled' => $this->passwordLoginEnabled(),
+                'otpLoginEnabled' => $this->otpLoginEnabled(),
+            ])
+            ->header('Cache-Control', 'no-cache, no-store, must-revalidate, private')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', '0');
+    }
+
+    public function verifyAuthenticator(Request $request)
+    {
+        $user = $this->totp->pendingUser();
+        if ($user === null) {
+            return redirect('/login')->with('status', [
+                'success' => 0,
+                'msg' => __('lang_v1.authenticator_sign_in_again'),
+            ]);
+        }
+
+        $data = $request->validate([
+            'code' => 'required|string|max:16',
+        ]);
+
+        if (! $this->totp->verify($user, $data['code'])) {
+            $failures = $this->totp->recordFailure();
+            Log::warning('Staff login authenticator rejected', [
+                'user_id' => $user->id,
+                'failures' => $failures,
+            ]);
+
+            if ($failures >= $this->totp->maxAttempts()) {
+                $this->totp->clearPending();
+
+                return redirect('/login')->with('status', [
+                    'success' => 0,
+                    'msg' => __('lang_v1.authenticator_too_many'),
+                ]);
+            }
+
+            return redirect()
+                ->route('login.totp')
+                ->withErrors(['code' => __('lang_v1.authenticator_code_invalid')]);
+        }
+
+        $this->totp->clearPending();
+        Log::info('Staff login authenticator accepted', [
+            'user_id' => $user->id,
+            'enrolled' => $user->totp_confirmed_at === null,
+        ]);
+
+        return $this->startStaffSession($request, $user->fresh() ?? $user);
+    }
+
+    public function regenerateAuthenticator()
+    {
+        $user = $this->totp->pendingUser();
+        if ($user === null) {
+            return redirect('/login')->with('status', [
+                'success' => 0,
+                'msg' => __('lang_v1.authenticator_sign_in_again'),
+            ]);
+        }
+
+        if ($user->totp_confirmed_at !== null) {
+            return redirect()
+                ->route('login.totp')
+                ->withErrors(['code' => __('lang_v1.authenticator_already_set_up')]);
+        }
+
+        $this->totp->regenerate($user);
+
+        return redirect()
+            ->route('login.totp')
+            ->with('status', [
+                'success' => 1,
+                'msg' => __('lang_v1.authenticator_new_qr_ready'),
+            ]);
+    }
+
+    public function cancelAuthenticator()
+    {
+        $this->totp->clearPending();
+
+        return redirect('/login');
     }
 
     public function logout()
@@ -197,48 +294,64 @@ class LoginController extends Controller
     }
 
     /**
-     * After Auth::login: enforce business/user eligibility, else log out.
-     *
-     * @param  mixed  $user
-     * @return mixed
+     * Email OTP or password already matched. Authenticator runs before the session starts.
      */
-    protected function authenticated(Request $request, $user)
+    private function completeFirstFactor(Request $request, User $user)
     {
+        if ($message = $this->ineligibleMessage($user)) {
+            Auth::logout();
+
+            return redirect('/login')->with('status', [
+                'success' => 0,
+                'msg' => $message,
+            ]);
+        }
+
+        if ($this->totp->required()) {
+            Auth::logout();
+            $request->session()->regenerate();
+            $this->totp->rememberPending($user);
+
+            return redirect()->route('login.totp');
+        }
+
+        return $this->startStaffSession($request, $user);
+    }
+
+    private function startStaffSession(Request $request, User $user)
+    {
+        if (! Auth::check()) {
+            Auth::login($user);
+        }
+
+        $request->session()->regenerate();
+        $request->session()->put('auth.password_confirmed_at', time());
+        $request->session()->put('staff_auth_at', now()->getTimestamp());
+
         $this->businessUtil->activityLog($user, 'login', null, [], false, $user->business_id);
 
+        return redirect()->intended($this->redirectTo());
+    }
+
+    private function ineligibleMessage(User $user): ?string
+    {
         if (! $user->business || ! $user->business->is_active) {
-            Auth::logout();
-
-            return redirect('/login')
-                ->with(
-                    'status',
-                    ['success' => 0, 'msg' => __('lang_v1.business_inactive')]
-                );
-        } elseif ($user->status != 'active') {
-            Auth::logout();
-
-            return redirect('/login')
-                ->with(
-                    'status',
-                    ['success' => 0, 'msg' => __('lang_v1.user_inactive')]
-                );
-        } elseif (! $user->allow_login) {
-            Auth::logout();
-
-            return redirect('/login')
-                ->with(
-                    'status',
-                    ['success' => 0, 'msg' => __('lang_v1.login_not_allowed')]
-                );
-        } elseif (($user->user_type == 'user_customer') && ! $this->moduleUtil->hasThePermissionInSubscription($user->business_id, 'crm_module')) {
-            Auth::logout();
-
-            return redirect('/login')
-                ->with(
-                    'status',
-                    ['success' => 0, 'msg' => __('lang_v1.business_dont_have_crm_subscription')]
-                );
+            return __('lang_v1.business_inactive');
         }
+
+        if ($user->status != 'active') {
+            return __('lang_v1.user_inactive');
+        }
+
+        if (! $user->allow_login) {
+            return __('lang_v1.login_not_allowed');
+        }
+
+        if ($user->user_type == 'user_customer' && ! $this->moduleUtil->hasThePermissionInSubscription($user->business_id, 'crm_module')) {
+            return __('lang_v1.business_dont_have_crm_subscription');
+        }
+
+        return null;
     }
 
     protected function redirectTo()

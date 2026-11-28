@@ -207,6 +207,25 @@
         </div>
     </div>
     {!! Form::close() !!}
+
+    <div class="row">
+        <div class="col-md-12">
+    @component('components.widget', ['class' => 'box-primary', 'title' => __('lang_v1.authenticator_reset_title')])
+        <div class="col-md-12">
+            @if ($user->totp_confirmed_at)
+                <p>@lang('lang_v1.authenticator_reset_confirmed', ['when' => $user->totp_confirmed_at->format('Y-m-d H:i')])</p>
+            @else
+                <p>@lang('lang_v1.authenticator_reset_pending')</p>
+            @endif
+            <form method="POST" action="{{ route('users.reset-authenticator', $user->id) }}"
+                onsubmit="return confirm(@json(__('lang_v1.authenticator_reset_confirm')));">
+                {{ csrf_field() }}
+                <button type="submit" class="tw-dw-btn tw-dw-btn-outline tw-dw-btn-error">@lang('lang_v1.authenticator_reset_button')</button>
+            </form>
+        </div>
+    @endcomponent
+        </div>
+    </div>
   @stop
 @section('javascript')
 <script type="text/javascript">
