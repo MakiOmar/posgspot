@@ -54,6 +54,8 @@ return [
         'base' => env('ACCOUNTS_BASE_URL'),
         'phone' => env('ACCOUNTS_AUTH_PHONE'),
         'password' => env('ACCOUNTS_AUTH_PASSWORD'),
+        // Same value as Accounts ACCOUNTS_API_CALLER_SECRET. Sent as X-Accounts-Caller.
+        'caller_secret' => (string) env('ACCOUNTS_API_CALLER_SECRET', ''),
         // Existing POS category / brand that per-offer products synced from Accounts are filed under.
         'catalog_category_slug' => env('ACCOUNTS_CATALOG_CATEGORY_SLUG', 'digital-games'),
         'catalog_card_category_slug' => env('ACCOUNTS_CATALOG_CARD_CATEGORY_SLUG'),

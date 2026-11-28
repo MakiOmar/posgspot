@@ -19,6 +19,17 @@ class AccountsApiClient
         return rtrim((string) config('services.accounts.base'), '/');
     }
 
+    private function http(int $timeout): \Illuminate\Http\Client\PendingRequest
+    {
+        $pending = Http::timeout($timeout)->acceptJson();
+        $secret = trim((string) config('services.accounts.caller_secret', ''));
+        if ($secret !== '') {
+            $pending = $pending->withHeaders(['X-Accounts-Caller' => $secret]);
+        }
+
+        return $pending;
+    }
+
     public function token(bool $forceRefresh = false): ?string
     {
         if (! $forceRefresh) {
@@ -29,7 +40,7 @@ class AccountsApiClient
         }
 
         try {
-            $response = Http::timeout(20)->post($this->baseUrl().'/api/login', [
+            $response = $this->http(20)->post($this->baseUrl().'/api/login', [
                 'phone' => config('services.accounts.phone'),
                 'password' => config('services.accounts.password'),
             ]);
@@ -53,7 +64,7 @@ class AccountsApiClient
     public function request(string $method, string $path, ?array $body = null, bool $auth = true): array
     {
         $url = $this->baseUrl().'/'.ltrim($path, '/');
-        $headers = ['Accept' => 'application/json'];
+        $headers = [];
         if ($auth) {
             $token = $this->token();
             if (! $token) {
@@ -63,7 +74,7 @@ class AccountsApiClient
         }
 
         try {
-            $pending = Http::withHeaders($headers)->timeout(30)->acceptJson();
+            $pending = $this->http(30)->withHeaders($headers);
             $response = match (strtoupper($method)) {
                 'GET' => $pending->get($url, $body ?? []),
                 'POST' => $pending->asJson()->post($url, $body ?? []),
@@ -74,7 +85,7 @@ class AccountsApiClient
                 $token = $this->token(true);
                 if ($token) {
                     $headers['Authorization'] = 'Bearer '.$token;
-                    $pending = Http::withHeaders($headers)->timeout(30)->acceptJson();
+                    $pending = $this->http(30)->withHeaders($headers);
                     $response = strtoupper($method) === 'GET'
                         ? $pending->get($url, $body ?? [])
                         : $pending->asJson()->post($url, $body ?? []);

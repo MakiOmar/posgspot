@@ -64,7 +64,16 @@ for f in pos/.env accounts/.env; do [ -n "$(tail -c1 "$f")" ] && echo >> "$f"; d
 wire_common pos/.env "${POS_DB_NAME:-pos_live}" 0 "https://${POS}"
 set_kv pos/.env STOREFRONT_URL "https://${SHOP}"
 set_kv pos/.env CORS_ALLOWED_ORIGINS "https://${SHOP},https://www.${SHOP}"
-set_kv pos/.env ACCOUNTS_BASE_URL "https://${ACC}"
+# The public Accounts host is Cloudflare-blocked when this VPS calls it. POS talks to the container.
+set_kv pos/.env ACCOUNTS_BASE_URL "http://accounts:8080"
+# Same caller secret on both apps. Not an IP list: Cloudflare hides the client,
+# and POS calls Accounts on the Docker network.
+caller_secret="$(grep -E '^ACCOUNTS_API_CALLER_SECRET=' accounts/.env 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+if [ -z "$caller_secret" ]; then
+  caller_secret="$(openssl rand -hex 32)"
+fi
+set_kv accounts/.env ACCOUNTS_API_CALLER_SECRET "$caller_secret"
+set_kv pos/.env ACCOUNTS_API_CALLER_SECRET "$caller_secret"
 
 wire_common accounts/.env accounts_stg 1 "https://${ACC}"
 # POS caches in Redis DB 0; keep Accounts' default connection (cache locks) out of it so a POS cache:clear can't drop them
