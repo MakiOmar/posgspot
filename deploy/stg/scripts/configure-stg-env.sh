@@ -88,6 +88,8 @@ caller_secret="$(openssl rand -hex 32)"
 set_kv pos/.env ACCOUNTS_API_CALLER_SECRET "$caller_secret"
 set_kv accounts/.env ACCOUNTS_API_CALLER_SECRET "$caller_secret"
 
+# The rewrites above go through temp files (umask 022), so restore owner/group-only access
+chmod 640 pos/.env accounts/.env
 chgrp 33 pos/.env accounts/.env
 
 left="$(live_urls_left pos/.env accounts/.env | cut -d= -f1 || true)"
