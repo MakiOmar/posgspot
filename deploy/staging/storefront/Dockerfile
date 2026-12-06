@@ -7,7 +7,11 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-# Uses the committed .env.production (PUBLIC_* values only)
+# Without --build-arg these stay unset and the committed .env.production applies (live). Vite gives
+# process env priority over that file, so another host (e.g. the stg playground) overrides it here.
+ARG PUBLIC_API_BASE
+ARG PUBLIC_ACCOUNTS_BASE
+ARG PUBLIC_ROBOTS_DISALLOW_ALL
 RUN npm run build
 
 FROM node:22-alpine
@@ -21,9 +25,10 @@ RUN npm ci --omit=dev && npm install undici --no-save
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 
+ARG ORIGIN
 ENV NODE_ENV=production
 ENV PORT=3000
-ENV ORIGIN=https://gamesspoteg.com
+ENV ORIGIN=${ORIGIN:-https://gamesspoteg.com}
 
 EXPOSE 3000
 CMD ["node", "server/entry.express"]
