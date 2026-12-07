@@ -3,7 +3,9 @@
 namespace Tests\Feature\Storefront;
 
 use App\Contact;
+use App\Services\Storefront\StorefrontSettingService;
 use App\StorefrontSupport\SupportConversation;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use OpenAI\Laravel\Facades\OpenAI;
@@ -22,6 +24,11 @@ class SupportChatTest extends TestCase
             'storefront.support_chat.enabled' => true,
             'openai.api_key' => 'sk-test-support-chat',
         ]);
+
+        app(StorefrontSettingService::class)->save($this->businessId, [
+            'turnstile' => ['site_key' => '', 'secret_key' => null],
+        ]);
+        Cache::flush();
     }
 
     public function test_support_chat_unavailable_when_disabled(): void
@@ -91,6 +98,34 @@ class SupportChatTest extends TestCase
 
         $this->assertNotEmpty($list->json('data.conversations'));
         $this->assertSame($uuid, $list->json('data.conversations.0.uuid'));
+    }
+
+    public function test_openai_malformed_response_returns_fallback_not_500(): void
+    {
+        // createChatCompletion retries once; both attempts must fail.
+        OpenAI::fake([
+            new \TypeError('array_map(): Argument #2 ($array) must be of type array, null given'),
+            new \TypeError('array_map(): Argument #2 ($array) must be of type array, null given'),
+        ]);
+
+        $guest = (string) Str::uuid();
+        $uuid = $this->withHeader('X-Support-Guest-Token', $guest)
+            ->postJson('/api/storefront/v1/support/conversations', ['locale' => 'en'])
+            ->assertCreated()
+            ->json('data.uuid');
+
+        $response = $this->withHeader('X-Support-Guest-Token', $guest)
+            ->postJson("/api/storefront/v1/support/conversations/{$uuid}/messages", [
+                'message' => 'Where is my order?',
+                'locale' => 'en',
+            ])
+            ->assertOk();
+
+        $messages = $response->json('data.messages');
+        $this->assertSame('user', $messages[0]['role']);
+        $this->assertSame('assistant', $messages[1]['role']);
+        $this->assertStringContainsString('temporary error', $messages[1]['content']);
+        $this->assertTrue((bool) ($messages[1]['meta']['error'] ?? false));
     }
 
     public function test_auth_cannot_read_other_guest_conversation(): void

@@ -55,7 +55,7 @@
         "myfatoorah/laravel-package": "^2.2",
         "nwidart/laravel-menus": "*",
         "nwidart/laravel-modules": "^11.0",
-        "openai-php/laravel": "^0.18.0",
+        "openai-php/laravel": "^0.22.0",
         "pragmarx/google2fa": "^9.0",
         "pragmarx/google2fa-qrcode": "^4.0",
         "pusher/pusher-php-server": "^5.0",

@@ -276,7 +276,7 @@ class SupportChatService
                     $payload['tool_choice'] = 'auto';
                 }
 
-                $response = OpenAI::chat()->create($payload);
+                $response = $this->createChatCompletion($payload);
                 $choice = $response->choices[0]->message ?? null;
                 if ($choice === null) {
                     break;
@@ -331,8 +331,13 @@ class SupportChatService
             Log::warning('Storefront support chat OpenAI failed.', [
                 'conversation' => $conversation->uuid,
                 'error' => $e->getMessage(),
+                'exception' => $e::class,
             ]);
-            report($e);
+
+            // Upstream API / client failures are expected/transient — do not report().
+            if (! $this->isExpectedOpenAiFailure($e)) {
+                report($e);
+            }
 
             return [
                 'content' => $locale === 'ar'
@@ -348,6 +353,54 @@ class SupportChatService
                 : 'I need a bit more detail to help — share an order number or describe the issue.',
             'meta' => $usedTools !== [] ? ['tools' => $usedTools] : [],
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return \OpenAI\Responses\Chat\CreateResponse
+     */
+    private function createChatCompletion(array $payload)
+    {
+        $attempts = 2;
+        $last = null;
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                return OpenAI::chat()->create($payload);
+            } catch (\TypeError $e) {
+                // Defense in depth: older clients TypeError on null choices; keep converting.
+                $last = new \RuntimeException(
+                    'OpenAI returned an unexpected chat response (missing choices).',
+                    0,
+                    $e
+                );
+            } catch (\Throwable $e) {
+                $last = $e;
+            }
+
+            if ($attempt < $attempts && ! app()->runningUnitTests()) {
+                usleep(250_000);
+            }
+        }
+
+        throw $last ?? new \RuntimeException('OpenAI chat completion failed.');
+    }
+
+    private function isExpectedOpenAiFailure(\Throwable $e): bool
+    {
+        if ($e instanceof \TypeError) {
+            return str_contains($e->getMessage(), 'array_map')
+                || str_contains($e->getFile(), 'CreateResponse.php');
+        }
+
+        if ($e instanceof \RuntimeException && $e->getPrevious() instanceof \TypeError) {
+            return str_contains($e->getMessage(), 'missing choices');
+        }
+
+        $class = $e::class;
+
+        return str_starts_with($class, 'OpenAI\\Exceptions\\')
+            || str_starts_with($class, 'OpenAI\\Laravel\\Exceptions\\');
     }
 
     private function systemPrompt(int $businessId, string $locale, bool $authenticated): string
