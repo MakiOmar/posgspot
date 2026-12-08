@@ -51,7 +51,11 @@ return [
         'api_key' => env('GOOGLE_MAP_API_KEY'),
     ],
     'accounts' => [
+        // Server-to-server (Docker: http://accounts:8080). Not for browser <img> src.
         'base' => env('ACCOUNTS_BASE_URL'),
+        // Public Accounts origin for media URLs in storefront API responses.
+        // Required when base is an internal hostname browsers cannot resolve.
+        'public' => env('ACCOUNTS_PUBLIC_URL'),
         'phone' => env('ACCOUNTS_AUTH_PHONE'),
         'password' => env('ACCOUNTS_AUTH_PASSWORD'),
         // Same value as Accounts ACCOUNTS_API_CALLER_SECRET. Sent as X-Accounts-Caller.

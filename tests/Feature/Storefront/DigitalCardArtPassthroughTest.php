@@ -126,4 +126,47 @@ class DigitalCardArtPassthroughTest extends TestCase
         ], $rows[22]['classification']);
         $this->assertNull($rows[23]['classification']);
     }
+
+    public function test_media_urls_use_public_accounts_origin_not_docker_internal(): void
+    {
+        config([
+            'services.accounts.base' => 'http://accounts:8080',
+            'services.accounts.public' => 'https://accounts.example.com',
+        ]);
+
+        Http::fake([
+            'accounts:8080/api/card-ctegories/list' => Http::response(['status' => true, 'data' => [
+                [
+                    'id' => 31,
+                    'name' => 'PSN US 10$',
+                    'price' => 600,
+                    'poster_image' => 'storage/posters/psn.webp',
+                    'card_art' => [
+                        'brand' => 'playstation',
+                        'brand_label' => 'PlayStation Store',
+                        'value' => '$10',
+                        'country_code' => 'US',
+                        'flag_url' => 'http://accounts:8080/images/card-art/flags/us.svg',
+                        'logo_url' => 'images/card-art/brands/playstation.svg',
+                        'color' => '#0070d1',
+                    ],
+                ],
+            ]]),
+        ]);
+
+        $row = $this->getJson('/api/storefront/v1/digital/card-categories')
+            ->assertOk()
+            ->json('data.categories.0');
+
+        $this->assertSame('https://accounts.example.com/storage/posters/psn.webp', $row['poster_image']);
+        $this->assertSame(
+            'https://accounts.example.com/images/card-art/flags/us.svg',
+            $row['card_art']['flag_url']
+        );
+        $this->assertSame(
+            'https://accounts.example.com/images/card-art/brands/playstation.svg',
+            $row['card_art']['logo_url']
+        );
+        $this->assertStringNotContainsString('accounts:8080', (string) json_encode($row));
+    }
 }

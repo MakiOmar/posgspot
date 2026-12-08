@@ -66,6 +66,8 @@ set_kv pos/.env STOREFRONT_URL "https://${SHOP}"
 set_kv pos/.env CORS_ALLOWED_ORIGINS "https://${SHOP},https://www.${SHOP}"
 # The public Accounts host is Cloudflare-blocked when this VPS calls it. POS talks to the container.
 set_kv pos/.env ACCOUNTS_BASE_URL "http://accounts:8080"
+# Storefront media URLs must use the public host (browsers cannot resolve accounts:8080).
+set_kv pos/.env ACCOUNTS_PUBLIC_URL "https://${ACC}"
 # Same caller secret on both apps. Not an IP list: Cloudflare hides the client,
 # and POS calls Accounts on the Docker network.
 caller_secret="$(grep -E '^ACCOUNTS_API_CALLER_SECRET=' accounts/.env 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"

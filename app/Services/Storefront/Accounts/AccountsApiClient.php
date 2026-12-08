@@ -19,6 +19,17 @@ class AccountsApiClient
         return rtrim((string) config('services.accounts.base'), '/');
     }
 
+    /**
+     * Browser-reachable Accounts origin for media URLs.
+     * Falls back to {@see baseUrl()} when ACCOUNTS_PUBLIC_URL is unset (local/dev).
+     */
+    public function publicBaseUrl(): string
+    {
+        $public = rtrim((string) config('services.accounts.public'), '/');
+
+        return $public !== '' ? $public : $this->baseUrl();
+    }
+
     private function http(int $timeout): \Illuminate\Http\Client\PendingRequest
     {
         $pending = Http::timeout($timeout)->acceptJson();

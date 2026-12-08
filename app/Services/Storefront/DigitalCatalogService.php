@@ -1071,6 +1071,7 @@ class DigitalCatalogService
 
     /**
      * Turn Accounts-relative asset paths into absolute URLs for the browser.
+     * Uses ACCOUNTS_PUBLIC_URL when set so Docker-internal bases never leak into <img> src.
      */
     private function absoluteAccountsUrl(?string $path): ?string
     {
@@ -1081,12 +1082,24 @@ class DigitalCatalogService
         if ($path === '') {
             return null;
         }
+
+        $public = $this->accounts->publicBaseUrl();
+        $internal = $this->accounts->baseUrl();
+
         if (preg_match('#^https?://#i', $path) === 1) {
+            // Rewrite absolute URLs that still point at the internal API host.
+            if ($internal !== '' && $public !== '' && $internal !== $public
+                && str_starts_with($path, $internal.'/')) {
+                return $public.substr($path, strlen($internal));
+            }
+            if ($internal !== '' && $public !== '' && $internal !== $public && $path === $internal) {
+                return $public;
+            }
+
             return $path;
         }
 
-        $base = $this->accounts->baseUrl();
-        if ($base === '') {
+        if ($public === '') {
             return $path;
         }
 
@@ -1094,6 +1107,6 @@ class DigitalCatalogService
         $trimmed = ltrim(str_replace('\\', '/', $path), '/');
         $encoded = implode('/', array_map('rawurlencode', explode('/', $trimmed)));
 
-        return $base.'/'.$encoded;
+        return $public.'/'.$encoded;
     }
 }
