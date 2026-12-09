@@ -623,10 +623,19 @@ class GeideaPaymentGateway implements PaymentGatewayInterface
             return '';
         }
 
-        try {
-            return Crypt::decryptString($value);
-        } catch (\Throwable) {
-            return $value;
+        // Peel nested Crypt payloads from import/re-save loops (same idea as Turnstile unwrap).
+        $current = $value;
+        for ($i = 0; $i < 5; $i++) {
+            if (! str_starts_with($current, 'eyJpdiI')) {
+                break;
+            }
+            try {
+                $current = Crypt::decryptString($current);
+            } catch (\Throwable) {
+                break;
+            }
         }
+
+        return $current;
     }
 }

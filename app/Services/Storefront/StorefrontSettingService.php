@@ -1308,8 +1308,9 @@ class StorefrontSettingService
 
         foreach (['test_api_password', 'live_api_password'] as $geideaSecret) {
             if (! empty($settings['gateway']['geidea'][$geideaSecret])) {
+                // Unwrap nested Crypt payloads before re-encrypting once (import/re-save loops).
                 $merged['gateway']['geidea'][$geideaSecret] = Crypt::encryptString(
-                    $settings['gateway']['geidea'][$geideaSecret]
+                    $this->unwrapEncryptedString((string) $settings['gateway']['geidea'][$geideaSecret])
                 );
             } else {
                 $existing = $existing ?? $this->getRaw($businessId);
