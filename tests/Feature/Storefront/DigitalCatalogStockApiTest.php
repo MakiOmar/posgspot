@@ -53,6 +53,34 @@ class DigitalCatalogStockApiTest extends TestCase
             ->assertJsonPath('data.games.0.total_secondary_stock', 2);
     }
 
+    public function test_list_passes_through_accounts_excerpt(): void
+    {
+        Http::fake([
+            'accounts.test/api/games/platform/*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 70,
+                        'title' => 'GTA',
+                        'excerpt' => '  Open-world crime adventure  ',
+                        'primary_status' => true,
+                        'types' => [
+                            'primary' => ['available' => true, 'stock' => 1, 'price' => 800],
+                        ],
+                    ],
+                ],
+                'current_page' => 1,
+                'last_page' => 1,
+                'per_page' => 20,
+                'total' => 1,
+            ], 200),
+        ]);
+
+        $this->getJson('/api/storefront/v1/digital/games?platform=5')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.games.0.excerpt', 'Open-world crime adventure');
+    }
+
     public function test_game_detail_keeps_zero_stock_as_integer(): void
     {
         Http::fake([

@@ -463,6 +463,13 @@ class DigitalCatalogService
             $game['description'] = null;
         }
 
+        $excerpt = $game['excerpt'] ?? null;
+        if (is_string($excerpt) && trim($excerpt) !== '') {
+            $game['excerpt'] = trim($excerpt);
+        } else {
+            $game['excerpt'] = null;
+        }
+
         $productType = ($game['product_type'] ?? '') === 'subscription' ? 'subscription' : 'game';
         $game['product_type'] = $productType;
         $game['gallery'] = $this->normalizeGallery($game['gallery'] ?? null);
@@ -802,12 +809,14 @@ class DigitalCatalogService
         );
 
         $productType = ($game['product_type'] ?? '') === 'subscription' ? 'subscription' : 'game';
+        $excerpt = is_string($game['excerpt'] ?? null) ? trim((string) $game['excerpt']) : '';
 
         return [
             'id' => (int) ($game['id'] ?? 0),
             'title' => (string) ($game['title'] ?? ''),
             'code' => $game['code'] ?? null,
             'product_type' => $productType,
+            'excerpt' => $excerpt !== '' ? $excerpt : null,
             'image_url' => $this->absoluteAccountsUrl(
                 isset($game['image_url']) ? (string) $game['image_url'] : null
             ),

@@ -689,6 +689,7 @@ export interface DigitalGameSummary {
   title: string;
   code?: string;
   product_type?: "game" | "subscription";
+  excerpt?: string | null;
   image_url?: string | null;
   primary_price?: number | string | null;
   secondary_price?: number | string | null;

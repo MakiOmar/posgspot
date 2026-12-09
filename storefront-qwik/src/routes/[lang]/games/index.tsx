@@ -310,6 +310,9 @@ export default component$(() => {
                 </div>
                 <div class="product-card__body digital-game-card__body">
                   <h2 class="product-card__name digital-game-card__title">{game.title}</h2>
+                  {game.excerpt ? (
+                    <p class="footer-muted digital-game-card__excerpt">{game.excerpt}</p>
+                  ) : null}
                   <div class="product-card__rating">
                     <StarRating
                       average={Number(game.rating_average ?? 0)}

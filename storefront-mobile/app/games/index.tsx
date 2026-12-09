@@ -76,6 +76,14 @@ function GameCard({
       >
         {title}
       </Text>
+      {game.excerpt ? (
+        <Text
+          numberOfLines={2}
+          style={[styles.cardExcerpt, { textAlign, writingDirection }]}
+        >
+          {game.excerpt}
+        </Text>
+      ) : null}
       <View style={styles.ratingRow}>
         <StarRating
           average={Number(game.rating_average ?? 0)}
@@ -345,6 +353,13 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#111",
     minHeight: 36,
+  },
+  cardExcerpt: {
+    marginHorizontal: 10,
+    marginTop: 4,
+    fontSize: 12,
+    lineHeight: 16,
+    color: "#666",
   },
   ratingRow: {
     marginHorizontal: 10,
