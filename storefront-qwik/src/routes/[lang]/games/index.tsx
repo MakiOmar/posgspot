@@ -3,7 +3,7 @@ import { Link, routeLoader$, useLocation, type DocumentHead } from "@builder.io/
 import { StarRating } from "~/components/catalog/star-rating";
 import { PageTitleBar } from "~/components/layout/page-title-bar";
 import { ApiError, API_BASE, fetchDigitalGames } from "~/lib/api";
-import { digitalListGameInStock } from "~/lib/digital-game";
+import { digitalListCardPrice, digitalListGameInStock, type DigitalPlatform } from "~/lib/digital-game";
 import { formatPrice } from "~/lib/format";
 import { isSupportedLocale } from "~/lib/i18n/config";
 import { tStatic } from "~/lib/i18n/context";
@@ -35,7 +35,9 @@ interface GamesListDebug {
 
 export const useGamesList = routeLoader$(async ({ query, params, redirect }) => {
   const locale = isSupportedLocale(params.lang) ? params.lang : "en";
-  const platform = (query.get("platform") === "5" ? "5" : "4") as "4" | "5";
+  const requested = query.get("platform");
+  const platform: DigitalPlatform =
+    requested === "xbox" ? "xbox" : requested === "5" ? "5" : "4";
   const productType =
     query.get("product_type") === "subscription" ? "subscription" : "game";
   const page = Math.max(1, Number(query.get("page") || 1) || 1);
@@ -161,7 +163,9 @@ export default component$(() => {
         <p class="footer-muted digital-catalog__lead">
           {isPlus
             ? tStatic(lang, "digital.psPlusLead")
-            : tStatic(lang, "digital.gamesLead")}
+            : list.value.platform === "xbox"
+              ? tStatic(lang, "digital.xboxGamesLead")
+              : tStatic(lang, "digital.gamesLead")}
         </p>
 
         {/* Filters: platform tabs + in-stock toggle (both live in the URL so SSR and sharing keep them) */}
@@ -182,6 +186,14 @@ export default component$(() => {
               class={`digital-catalog__platform${list.value.platform === "5" ? " is-active" : ""}`}
             >
               PS5
+            </Link>
+            <Link
+              href={buildUrl("xbox")}
+              role="tab"
+              aria-selected={list.value.platform === "xbox"}
+              class={`digital-catalog__platform${list.value.platform === "xbox" ? " is-active" : ""}`}
+            >
+              Xbox
             </Link>
           </div>
 
@@ -241,7 +253,7 @@ export default component$(() => {
           <p class="footer-muted digital-catalog__count">
             {tStatic(lang, "digital.gamesCount", {
               count: String(list.value.meta.total ?? list.value.games.length),
-              platform: `PS${list.value.platform}`,
+              platform: list.value.platform === "xbox" ? "Xbox" : `PS${list.value.platform}`,
             })}
           </p>
         ) : null}
@@ -280,9 +292,7 @@ export default component$(() => {
       ) : (
         <div class="product-grid digital-catalog__grid">
           {list.value.games.map((game) => {
-            const price = Number(
-              game.primary_price ?? game.secondary_price ?? game.full_price ?? 0,
-            );
+            const price = digitalListCardPrice(game);
             const inStock = digitalListGameInStock(game);
             return (
               <Link
@@ -363,7 +373,10 @@ export default component$(() => {
             <div>
               <dt>Platform / page</dt>
               <dd>
-                PS{debug.platform ?? list.value.platform} · page {debug.page ?? list.value.page}
+                {(debug.platform ?? list.value.platform) === "xbox"
+                  ? "Xbox"
+                  : `PS${debug.platform ?? list.value.platform}`}{" "}
+                · page {debug.page ?? list.value.page}
               </dd>
             </div>
             <div>

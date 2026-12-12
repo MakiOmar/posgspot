@@ -16,23 +16,20 @@ import { FormTextInput } from "../../src/components/FormTextInput";
 import { RemoteImage } from "../../src/components/RemoteImage";
 import { StarRating } from "../../src/components/catalog/StarRating";
 import { ErrorBlock, LoadingBlock, Screen } from "../../src/components/ui";
-import { digitalListGameInStock } from "../../src/lib/digital-game";
+import { digitalListCardPrice, digitalListGameInStock } from "../../src/lib/digital-game";
 import { useRtl } from "../../src/lib/rtl";
 
-type Platform = "4" | "5";
+type Platform = "4" | "5" | "xbox";
 
 function parsePlatform(raw: string | string[] | undefined): Platform {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === "4" ? "4" : "5";
+  if (value === "xbox") return "xbox";
+  if (value === "4") return "4";
+  return "5";
 }
 
 function displayPrice(game: DigitalGameSummary): number {
-  const primary = Number(game.primary_price ?? 0);
-  if (Number.isFinite(primary) && primary > 0) return primary;
-  const secondary = Number(game.secondary_price ?? 0);
-  if (Number.isFinite(secondary) && secondary > 0) return secondary;
-  const full = Number(game.full_price ?? 0);
-  return Number.isFinite(full) && full > 0 ? full : 0;
+  return digitalListCardPrice(game);
 }
 
 function GameCard({
@@ -191,11 +188,17 @@ export default function GamesScreen() {
     () => (
       <View>
         <Text style={[styles.lead, { textAlign, writingDirection }]}>
-          {isPlus ? t("digital.psPlusLead") : t("digital.gamesLead")}
+          {isPlus
+            ? t("digital.psPlusLead")
+            : platform === "xbox"
+              ? t("digital.xboxGamesLead")
+              : t("digital.gamesLead")}
         </Text>
         <View style={[styles.platformRow, { flexDirection: row }]}>
-          {(["5", "4"] as Platform[]).map((p) => {
+          {(["5", "4", "xbox"] as Platform[]).map((p) => {
             const active = platform === p;
+            const label =
+              p === "xbox" ? t("digital.xbox") : p === "5" ? t("digital.ps5") : t("digital.ps4");
             return (
               <Pressable
                 key={p}
@@ -206,7 +209,7 @@ export default function GamesScreen() {
                 onPress={() => setPlatform(p)}
               >
                 <Text style={[styles.chipText, { textAlign, writingDirection }]}>
-                  {p === "5" ? t("digital.ps5") : t("digital.ps4")}
+                  {label}
                 </Text>
               </Pressable>
             );

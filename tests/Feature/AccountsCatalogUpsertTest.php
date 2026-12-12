@@ -220,4 +220,60 @@ class AccountsCatalogUpsertTest extends TestCase
         $this->assertSame($offer['product_id'], (int) $line->product_id);
         $this->assertSame($offer['variation_id'], (int) $line->variation_id);
     }
+
+    public function test_xbox_sku_upserts_and_sale_uses_linked_product(): void
+    {
+        Passport::actingAs($this->owner, ['accounts-catalog', 'accounts-orders'], 'api');
+        $upsert = $this->postJson('/api/accounts/catalog/upsert/1', [
+            'kind' => 'game',
+            'code' => 'HALO',
+            'items' => [
+                ['sku' => 'ACCOUNTS-GAME-42-XBOX-SIGNIN', 'name' => 'Halo Signin XBOX', 'price' => 199],
+                ['sku' => 'ACCOUNTS-GAME-42-XBOX-HOME', 'name' => 'Halo Home XBOX', 'price' => 149],
+                ['sku' => 'ACCOUNTS-GAME-42-XBOX-FULL', 'name' => 'Halo Full XBOX', 'price' => 399],
+            ],
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $offer = $upsert->json('items');
+        $this->assertCount(3, $offer);
+        $this->assertSame('ACCOUNTS-GAME-42-XBOX-HOME', $offer[1]['sku']);
+
+        $location = \App\BusinessLocation::where('business_id', 1)->orderBy('id')->firstOrFail();
+        Passport::actingAs($this->owner, ['accounts-orders'], 'api');
+
+        $response = $this->postJson('/api/accounts/orders/create/1', [
+            'id' => 990042,
+            'location_id' => $location->id,
+            'total' => '199',
+            'discount_total' => '0',
+            'shipping_total' => '0',
+            'date_created' => now()->toIso8601String(),
+            'date_paid' => null,
+            'payment_method_title' => 'Cash on delivery',
+            'billing' => ['first_name' => 'Xbox', 'last_name' => 'Test', 'phone' => '01099000042'],
+            'shipping' => [],
+            'line_items' => [[
+                'id' => 1,
+                'name' => 'xbox_signin_stock',
+                'quantity' => 1,
+                'total' => '199',
+                'sku' => 'ACCOUNTS-GAME-42-XBOX-SIGNIN',
+                'meta_data' => [
+                    ['key' => 'game_title', 'value' => 'Halo'],
+                    ['key' => 'platform', 'value' => 'xbox'],
+                    ['key' => 'type', 'value' => 'signin'],
+                    ['key' => '_account', 'value' => 'xbox@example.com'],
+                    ['key' => '_password', 'value' => 'pw-xbox'],
+                    ['key' => '_pos_product_id', 'value' => $offer[0]['product_id']],
+                ],
+            ]],
+        ])->assertOk();
+
+        $transactionId = $response->json('created.id');
+        $line = \App\TransactionSellLine::where('transaction_id', $transactionId)->firstOrFail();
+        $this->assertSame($offer[0]['product_id'], (int) $line->product_id);
+        $this->assertSame($offer[0]['variation_id'], (int) $line->variation_id);
+        $note = (string) \App\Transaction::where('id', $transactionId)->value('staff_note');
+        $this->assertStringContainsString('Type: Sign-in', $note);
+    }
 }

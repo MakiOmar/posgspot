@@ -31,8 +31,9 @@ import {
   Screen,
 } from "../../src/components/ui";
 import {
-  DIGITAL_OFFER_TYPES,
   digitalGalleryUrls,
+  digitalLineKey,
+  offersForPlatform,
   digitalOfferEnabled,
   digitalOfferInStock,
   digitalOfferPrice,
@@ -41,14 +42,13 @@ import {
   liveCheckStockIsOut,
   pickDefaultDigitalOffer,
   type DigitalOfferType,
+  type DigitalPlatform,
 } from "../../src/lib/digital-game";
 import { toast } from "../../src/lib/toast";
 import { useRtl } from "../../src/lib/rtl";
 import { buildWhatsAppUrl, normalizeWhatsAppDigits } from "../../src/lib/whatsapp";
 import { STOREFRONT_WEB_URL } from "../../src/lib/config";
 import { ShareTargets } from "../../src/components/share/ShareTargets";
-
-type Platform = "4" | "5";
 
 const SCREEN_W = Dimensions.get("window").width;
 
@@ -59,6 +59,8 @@ function stripHtml(html: string): string {
 function offerLabelKey(offer: DigitalOfferType): string {
   if (offer === "secondary") return "digital.secondary";
   if (offer === "full") return "digital.full";
+  if (offer === "signin") return "digital.signin";
+  if (offer === "home") return "digital.home";
   return "digital.primary";
 }
 
@@ -67,7 +69,8 @@ export default function GameDetailScreen() {
     id: string;
     platform?: string;
   }>();
-  const platform: Platform = platformParam === "5" ? "5" : "4";
+  const platform: DigitalPlatform =
+    platformParam === "xbox" ? "xbox" : platformParam === "5" ? "5" : "4";
   const { locale, t, accent, settings, contact, token } = useApp();
   const { textAlign, writingDirection, row } = useRtl();
   const { addItem } = useCart();
@@ -135,7 +138,7 @@ export default function GameDetailScreen() {
     const gameId = Number(game.id ?? id);
     void (async () => {
       const next: Partial<Record<DigitalOfferType, boolean>> = {};
-      for (const offer of DIGITAL_OFFER_TYPES) {
+      for (const offer of offersForPlatform(platform)) {
         if (!digitalOfferInStock(game, platform, offer)) {
           next[offer] = true;
           continue;
@@ -179,14 +182,14 @@ export default function GameDetailScreen() {
 
   const offerMeta = useMemo(() => {
     if (!game) {
-      return DIGITAL_OFFER_TYPES.map((type) => ({
+      return offersForPlatform(platform).map((type) => ({
         type,
         ok: false,
         price: 0,
         inStock: false,
       }));
     }
-    return DIGITAL_OFFER_TYPES.map((type) => {
+    return offersForPlatform(platform).map((type) => {
       const ok = digitalOfferEnabled(game, platform, type);
       const price = digitalOfferPrice(game, platform, type);
       const inStock =
@@ -228,12 +231,15 @@ export default function GameDetailScreen() {
     if (!askWhatsApp || !game) {
       return null;
     }
-    const message = t("digital.askWhatsAppMessage", {
-      title,
-      platform,
-      offer: t(offerLabelKey(activeOffer)),
-      url: `games/${id}?platform=${platform}`,
-    });
+    const message = t(
+      platform === "xbox" ? "digital.askWhatsAppMessageXbox" : "digital.askWhatsAppMessage",
+      {
+        title,
+        platform,
+        offer: t(offerLabelKey(activeOffer)),
+        url: `games/${id}?platform=${platform}`,
+      },
+    );
     return buildWhatsAppUrl(askWhatsApp, message);
   }, [askWhatsApp, game, activeOffer, t, title, platform, id]);
 
@@ -256,7 +262,10 @@ export default function GameDetailScreen() {
     const offer = activeOffer;
     // Prefer the per-offer POS product synced from Accounts; shared placeholders otherwise.
     const synced = (game.pos_offers as DigitalPosOffers | undefined)?.[platform]?.[offer];
-    const sku = synced ?? (offer === "secondary" ? skus?.secondary : skus?.primary);
+    const sku =
+      platform === "xbox"
+        ? (synced ?? null)
+        : (synced ?? (offer === "secondary" ? skus?.secondary : skus?.primary));
     if (!sku) {
       toast.error(t("digital.skuMissing"));
       return;
@@ -293,7 +302,8 @@ export default function GameDetailScreen() {
       }
 
       const label = t(offerLabelKey(offer));
-      const lineTitle = `${title} (${label} · PS${platform})`;
+      const consoleName = platform === "xbox" ? "Xbox" : `PS${platform}`;
+      const lineTitle = `${title} (${label} · ${consoleName})`;
       await addItem({
         variationId: sku.variation_id,
         productId: sku.product_id,
@@ -306,7 +316,7 @@ export default function GameDetailScreen() {
           game_id: Number(game.id || id),
           type: offer,
           platform,
-          line_key: `ps${platform}_${offer}_stock|game:${game.id || id}`,
+          line_key: digitalLineKey(platform, offer, String(game.id || id)),
           title: lineTitle,
           price,
         },
@@ -398,7 +408,7 @@ export default function GameDetailScreen() {
 
         <Text style={[styles.title, { textAlign, writingDirection }]}>{title}</Text>
         <Text style={[styles.meta, { textAlign, writingDirection }]}>
-          {t("digital.platformLabel")} · PS{platform}
+          {platform === "xbox" ? t("digital.platformLabelXbox") : `${t("digital.platformLabel")} · PS${platform}`}
         </Text>
 
         <Pressable
@@ -469,7 +479,7 @@ export default function GameDetailScreen() {
             {t("digital.importantNoticeTitle")}
           </Text>
           <Text style={[styles.noticeBody, { textAlign, writingDirection }]}>
-            {t("digital.importantNoticeBody")}
+            {t(platform === "xbox" ? "digital.importantNoticeBodyXbox" : "digital.importantNoticeBody")}
           </Text>
         </View>
 

@@ -208,6 +208,7 @@ class AccountsApi extends Controller
             $account = null;
             $password = null;
             $type = null;
+            $platform = null;
             $pos_product_id = null;
             // Extract meta_data values
             if (!empty($product_line->meta_data)) {
@@ -220,19 +221,32 @@ class AccountsApi extends Controller
                         $password = $meta->value;
                     } elseif ($meta->key === 'type') {
                         $type = $meta->value;
+                    } elseif ($meta->key === 'platform') {
+                        $platform = $meta->value;
                     } elseif ($meta->key === '_pos_product_id') {
                         $pos_product_id = $meta->value;
                     }
                 }
             }
 
-            $sell_line_note .= "\nGame Title: " . ($game_title ?? 'N/A') . "\nType: " . ($type ?? 'N/A') . "\nAccount: " . ($account ?? 'N/A') . "\nPassword: " . ($password ?? 'N/A') . "<br>----------------------<br>";
+            $typeLabel = AccountsCatalogService::offerLabel(
+                is_string($type) ? $type : null,
+                is_string($platform) ? $platform : null
+            );
+            $sell_line_note .= "\nGame Title: " . ($game_title ?? 'N/A') . "\nType: " . $typeLabel . "\nAccount: " . ($account ?? 'N/A') . "\nPassword: " . ($password ?? 'N/A') . "<br>----------------------<br>";
 
             $product_line_product_id = $pos_product_id;
             $product = Product::where('business_id', $business_id)
                             ->where('id', $product_line_product_id)
                             ->with(['variations'])
                             ->first();
+            // Accounts stores the linked id; the Xbox/PS SKU is the fallback when that id is missing.
+            if (! $product && AccountsCatalogService::isAccountsSku($product_line->sku ?? null)) {
+                $product = Product::where('business_id', $business_id)
+                    ->where('sku', (string) $product_line->sku)
+                    ->with(['variations'])
+                    ->first();
+            }
 
             $unit_price = $product_line->total / $product_line->quantity;
             $line_tax = ! empty($product_line->total_tax) ? $product_line->total_tax : 0;

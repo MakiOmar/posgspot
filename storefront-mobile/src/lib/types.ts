@@ -287,8 +287,8 @@ export interface CartItemDigital {
   title: string;
   price: number;
   game_id?: number;
-  type?: "primary" | "secondary" | "full";
-  platform?: "4" | "5";
+  type?: "primary" | "secondary" | "full" | "signin" | "home";
+  platform?: "4" | "5" | "xbox";
   card_category_id?: number;
 }
 
@@ -522,7 +522,10 @@ export interface DigitalPosSku {
 
 /** Synced per-offer POS products keyed by platform digit, then offer. */
 export type DigitalPosOffers = Partial<
-  Record<"4" | "5", Partial<Record<"primary" | "secondary" | "full", DigitalPosSku>>>
+  Record<
+    "4" | "5" | "xbox",
+    Partial<Record<"primary" | "secondary" | "full" | "signin" | "home", DigitalPosSku>>
+  >
 >;
 
 /** Generated gift card artwork (Accounts `card_art`); only sent when there is no poster. */
@@ -577,12 +580,19 @@ export interface DigitalGameSummary {
   primary_price?: number | string | null;
   secondary_price?: number | string | null;
   full_price?: number | string | null;
+  signin_price?: number | string | null;
+  home_price?: number | string | null;
   primary_status?: boolean | number | null;
   secondary_status?: boolean | number | null;
   full_status?: boolean | number | null;
+  signin_status?: boolean | number | null;
+  home_status?: boolean | number | null;
   total_primary_stock?: number | string | null;
   total_secondary_stock?: number | string | null;
   total_full_stock?: number | string | null;
+  total_signin_stock?: number | string | null;
+  total_home_stock?: number | string | null;
+  console_family?: "playstation" | "xbox" | string | null;
   rating_average?: number;
   rating_count?: number;
   pos_offers?: DigitalPosOffers;

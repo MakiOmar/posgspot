@@ -1083,7 +1083,10 @@ class CheckoutService
             }
             $title = (string) ($digital['title'] ?? 'N/A');
             $type = (string) ($digital['type'] ?? ($digital['kind'] === 'card' ? 'card' : 'N/A'));
-            $blocks[] = 'Game Title: '.$title."\nType: ".$type."\nAccount: N/A\nPassword: N/A<br>----------------------<br>";
+            $typeLabel = $digital['kind'] === 'card'
+                ? $type
+                : AccountsCatalogService::offerLabel($type, (string) ($digital['platform'] ?? ''));
+            $blocks[] = 'Game Title: '.$title."\nType: ".$typeLabel."\nAccount: N/A\nPassword: N/A<br>----------------------<br>";
         }
 
         if ($blocks === []) {
@@ -1122,7 +1125,11 @@ class CheckoutService
             if ($lineKey === '') {
                 $lineKey = $kind === 'card'
                     ? 'card|category:'.($digital['card_category_id'] ?? '0')
-                    : 'ps'.($digital['platform'] ?? '4').'_'.($digital['type'] ?? 'primary').'_stock|game:'.($digital['game_id'] ?? '0');
+                    : AccountsCatalogService::lineKey(
+                        (string) ($digital['platform'] ?? '4'),
+                        (string) ($digital['type'] ?? 'primary'),
+                        (int) ($digital['game_id'] ?? 0)
+                    );
             }
             $digitalItems[] = array_merge($digital, [
                 'kind' => $kind,

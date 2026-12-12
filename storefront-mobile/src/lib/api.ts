@@ -511,7 +511,7 @@ export function validateRewardPoints(
 }
 
 export function fetchDigitalGames(
-  platform: "4" | "5" = "4",
+  platform: "4" | "5" | "xbox" = "4",
   page = 1,
   locale?: ContentLocale,
   q?: string,
@@ -818,8 +818,8 @@ export function fetchAvailability(
 export function checkDigitalGameStock(
   payload: {
     game_id: number;
-    type: "primary" | "secondary" | "full";
-    platform: "4" | "5";
+    type: "primary" | "secondary" | "full" | "signin" | "home";
+    platform: "4" | "5" | "xbox";
   },
   locale?: ContentLocale,
 ) {

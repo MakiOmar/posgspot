@@ -281,7 +281,36 @@ class AccountsCatalogService
 
     public static function isOfflineSku(?string $sku): bool
     {
+        // Xbox has no offline offer; only PlayStation offline slots are blocked.
         return (bool) preg_match('/^ACCOUNTS-GAME-\d+-PS[45]-OFFLINE$/', (string) $sku);
+    }
+
+    /**
+     * Staff-facing offer name. Xbox sign-in / home / full get labels; PlayStation tokens stay as stored.
+     */
+    public static function offerLabel(?string $type, ?string $platform = null): string
+    {
+        $type = strtolower(trim((string) $type));
+        $xbox = $platform === 'xbox' || in_array($type, ['signin', 'home'], true);
+        if ($xbox) {
+            return match ($type) {
+                'signin' => 'Sign-in',
+                'home' => 'Home',
+                'full' => 'Full',
+                default => $type !== '' ? $type : 'N/A',
+            };
+        }
+
+        return $type !== '' ? $type : 'N/A';
+    }
+
+    public static function lineKey(string $platform, string $offer, int $gameId): string
+    {
+        if ($platform === 'xbox') {
+            return 'xbox_'.$offer.'_stock|game:'.$gameId;
+        }
+
+        return 'ps'.$platform.'_'.$offer.'_stock|game:'.$gameId;
     }
 
     /**
@@ -344,7 +373,19 @@ class AccountsCatalogService
         $gameId = (int) ($digital['game_id'] ?? 0);
         $platform = (string) ($digital['platform'] ?? '');
         $offer = strtolower((string) ($digital['type'] ?? ''));
-        if ($kind !== 'game' || $gameId <= 0 || ! in_array($platform, ['4', '5'], true)
+        if ($kind !== 'game' || $gameId <= 0) {
+            return null;
+        }
+
+        if ($platform === 'xbox') {
+            if (! in_array($offer, ['signin', 'home', 'full'], true)) {
+                return null;
+            }
+
+            return 'ACCOUNTS-GAME-'.$gameId.'-XBOX-'.strtoupper($offer);
+        }
+
+        if (! in_array($platform, ['4', '5'], true)
             || ! in_array($offer, ['primary', 'secondary', 'offline', 'full'], true)) {
             return null;
         }
@@ -361,6 +402,20 @@ class AccountsCatalogService
     public static function digitalFromSku(?string $sku, ?string $title, float $price): ?array
     {
         $sku = (string) $sku;
+        if (preg_match('/^ACCOUNTS-GAME-(\d+)-XBOX-(SIGNIN|HOME|FULL)$/', $sku, $m)) {
+            $offer = strtolower($m[2]);
+
+            return [
+                'kind' => 'game',
+                'game_id' => (int) $m[1],
+                'type' => $offer,
+                'platform' => 'xbox',
+                'line_key' => self::lineKey('xbox', $offer, (int) $m[1]),
+                'title' => $title,
+                'price' => $price,
+            ];
+        }
+
         if (preg_match('/^ACCOUNTS-GAME-(\d+)-PS([45])-(PRIMARY|SECONDARY|FULL)$/', $sku, $m)) {
             $offer = strtolower($m[3]);
 
@@ -369,7 +424,7 @@ class AccountsCatalogService
                 'game_id' => (int) $m[1],
                 'type' => $offer,
                 'platform' => $m[2],
-                'line_key' => 'ps'.$m[2].'_'.$offer.'_stock|game:'.$m[1],
+                'line_key' => self::lineKey($m[2], $offer, (int) $m[1]),
                 'title' => $title,
                 'price' => $price,
             ];

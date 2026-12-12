@@ -13,8 +13,11 @@ use Illuminate\Support\Facades\Cache;
  */
 class DigitalCatalogService
 {
-    /** Offers the storefront sells that Accounts syncs as their own POS product. */
+    /** PlayStation offers the storefront sells that Accounts syncs as their own POS product. */
     private const SYNCED_OFFERS = ['primary', 'secondary', 'full'];
+
+    /** Xbox offers. Offline is not sold. */
+    private const XBOX_SYNCED_OFFERS = ['signin', 'home', 'full'];
 
     public function __construct(
         private AccountsApiClient $accounts,
@@ -309,7 +312,7 @@ class DigitalCatalogService
     }
 
     /**
-     * Autocomplete / search hits for PS4 + PS5 digital games.
+     * Autocomplete / search hits for PS4, PS5, and Xbox digital games.
      *
      * @return list<array<string, mixed>>
      */
@@ -324,7 +327,7 @@ class DigitalCatalogService
         $maxPages = max(1, $maxPages);
         $hits = [];
 
-        foreach (['4', '5'] as $platform) {
+        foreach (['4', '5', 'xbox'] as $platform) {
             for ($page = 1; $page <= $maxPages; $page++) {
                 $result = $this->listGames($businessId, $platform, $page, $term);
                 if (empty($result['success'])) {
@@ -449,7 +452,7 @@ class DigitalCatalogService
         }
 
         $game = DigitalGameOffer::normalizeDetail($game);
-        foreach (['image_url', 'ps4_image_url', 'ps5_image_url'] as $imageKey) {
+        foreach (['image_url', 'ps4_image_url', 'ps5_image_url', 'xbox_image_url'] as $imageKey) {
             if (! empty($game[$imageKey])) {
                 $game[$imageKey] = $this->absoluteAccountsUrl((string) $game[$imageKey]);
             }
@@ -523,11 +526,15 @@ class DigitalCatalogService
             if ($gameId <= 0) {
                 return null;
             }
-            $type = DigitalGameOffer::normalizeType((string) ($digital['type'] ?? 'primary'));
             $platform = (string) ($digital['platform'] ?? '4');
-            if (! in_array($platform, ['4', '5'], true)) {
+            if (! in_array($platform, DigitalGameOffer::PLATFORMS, true)) {
                 $platform = '4';
             }
+            $rawType = strtolower((string) ($digital['type'] ?? ''));
+            if (! in_array($rawType, DigitalGameOffer::offersFor($platform), true)) {
+                return null;
+            }
+            $type = DigitalGameOffer::normalizeType($rawType, $platform);
 
             $result = $this->getGame($businessId, $gameId);
             if (! $result['success']) {
@@ -688,11 +695,12 @@ class DigitalCatalogService
      */
     public function gamePosOffers(int $businessId, array $gameIds, ?string $platform = null): array
     {
-        $platforms = $platform !== null ? [$platform] : ['4', '5'];
+        $platforms = $platform !== null ? [$platform] : ['4', '5', 'xbox'];
         $keys = [];
         foreach (array_unique(array_filter($gameIds, fn ($id) => $id > 0)) as $gameId) {
             foreach ($platforms as $plat) {
-                foreach (self::SYNCED_OFFERS as $offer) {
+                $offers = $plat === 'xbox' ? self::XBOX_SYNCED_OFFERS : self::SYNCED_OFFERS;
+                foreach ($offers as $offer) {
                     $sku = AccountsCatalogService::skuForDigital([
                         'kind' => 'game', 'game_id' => $gameId, 'platform' => $plat, 'type' => $offer,
                     ]);
@@ -792,6 +800,11 @@ class DigitalCatalogService
         $primary = is_array($types['primary'] ?? null) ? $types['primary'] : [];
         $secondary = is_array($types['secondary'] ?? null) ? $types['secondary'] : [];
         $full = is_array($types['full'] ?? null) ? $types['full'] : [];
+        $signin = is_array($types['signin'] ?? null) ? $types['signin'] : [];
+        $home = is_array($types['home'] ?? null) ? $types['home'] : [];
+        $isXbox = ($game['console_family'] ?? '') === 'xbox'
+            || array_key_exists('signin', $types)
+            || array_key_exists('home', $types);
         [$primaryInStock, $primaryStock] = $this->listOfferAvailability(
             $primary,
             $game['primary_status'] ?? false,
@@ -806,6 +819,16 @@ class DigitalCatalogService
             $full,
             $game['full_status'] ?? false,
             $game['total_full_stock'] ?? ($full['stock'] ?? 0)
+        );
+        [$signinInStock, $signinStock] = $this->listOfferAvailability(
+            $signin,
+            $game['signin_status'] ?? false,
+            $game['total_signin_stock'] ?? 0
+        );
+        [$homeInStock, $homeStock] = $this->listOfferAvailability(
+            $home,
+            $game['home_status'] ?? false,
+            $game['total_home_stock'] ?? 0
         );
 
         $productType = ($game['product_type'] ?? '') === 'subscription' ? 'subscription' : 'game';
@@ -823,12 +846,19 @@ class DigitalCatalogService
             'primary_price' => $primary['price'] ?? ($game['primary_price'] ?? null),
             'secondary_price' => $secondary['price'] ?? ($game['secondary_price'] ?? null),
             'full_price' => $full['price'] ?? ($game['full_price'] ?? null),
+            'signin_price' => $isXbox ? ($signin['price'] ?? ($game['signin_price'] ?? null)) : null,
+            'home_price' => $isXbox ? ($home['price'] ?? ($game['home_price'] ?? null)) : null,
             'primary_status' => $primaryInStock,
             'secondary_status' => $secondaryInStock,
             'full_status' => $fullInStock,
+            'signin_status' => $isXbox ? $signinInStock : false,
+            'home_status' => $isXbox ? $homeInStock : false,
             'total_primary_stock' => $primaryStock,
             'total_secondary_stock' => $secondaryStock,
             'total_full_stock' => $fullStock,
+            'total_signin_stock' => $isXbox ? $signinStock : 0,
+            'total_home_stock' => $isXbox ? $homeStock : 0,
+            'console_family' => $isXbox ? 'xbox' : (string) ($game['console_family'] ?? 'playstation'),
             'rating_average' => isset($game['rating_average']) && is_numeric($game['rating_average'])
                 ? round((float) $game['rating_average'], 2)
                 : 0.0,
@@ -933,7 +963,9 @@ class DigitalCatalogService
     {
         return ! empty($game['primary_status'])
             || ! empty($game['secondary_status'])
-            || ! empty($game['full_status']);
+            || ! empty($game['full_status'])
+            || ! empty($game['signin_status'])
+            || ! empty($game['home_status']);
     }
 
     /**
@@ -943,7 +975,13 @@ class DigitalCatalogService
     private function formatGameSearchHit(array $game, string $platform): array
     {
         $price = 0.0;
-        foreach ([$game['primary_price'] ?? null, $game['secondary_price'] ?? null] as $candidate) {
+        foreach ([
+            $game['primary_price'] ?? null,
+            $game['secondary_price'] ?? null,
+            $game['signin_price'] ?? null,
+            $game['home_price'] ?? null,
+            $game['full_price'] ?? null,
+        ] as $candidate) {
             if ($candidate !== null && $candidate !== '' && is_numeric($candidate) && (float) $candidate > 0) {
                 $price = (float) $candidate;
                 break;
@@ -960,13 +998,17 @@ class DigitalCatalogService
             'type' => 'digital_game',
             'image_url' => $game['image_url'] ?? null,
             'variation_id' => null,
-            'variation_name' => 'PS'.$platform,
+            'variation_name' => $platform === 'xbox' ? 'Xbox' : 'PS'.$platform,
             'has_options' => false,
             'price' => $price,
             'compare_at_price' => null,
             'on_sale' => false,
             'sale_percent' => 0,
-            'in_stock' => ! empty($game['primary_status']) || ! empty($game['secondary_status']),
+            'in_stock' => ! empty($game['primary_status'])
+                || ! empty($game['secondary_status'])
+                || ! empty($game['signin_status'])
+                || ! empty($game['home_status'])
+                || ! empty($game['full_status']),
             'kind' => 'game',
             'href' => '/games/'.$id.'?platform='.$platform,
             'platform' => $platform,

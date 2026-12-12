@@ -23,7 +23,7 @@ class DigitalCatalogController extends StorefrontController
         }
 
         $data = $request->validate([
-            'platform' => 'required|in:4,5',
+            'platform' => 'required|in:'.implode(',', DigitalGameOffer::PLATFORMS),
             'page' => 'nullable|integer|min:1',
             'q' => 'nullable|string|max:120',
             'product_type' => 'nullable|in:game,subscription',
@@ -131,10 +131,16 @@ class DigitalCatalogController extends StorefrontController
 
         $data = $request->validate([
             'game_id' => 'required|integer|min:1',
-            'type' => 'required|in:primary,secondary,full',
-            'platform' => 'required|in:4,5',
+            'type' => 'required|string',
+            'platform' => 'required|in:'.implode(',', DigitalGameOffer::PLATFORMS),
             'store_profile_id' => 'nullable|integer|min:1',
         ]);
+
+        if (! in_array($data['type'], DigitalGameOffer::offersFor((string) $data['platform']), true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'type' => 'This offer is not sold on the selected platform.',
+            ]);
+        }
 
         $settings = app(\App\Services\Storefront\StorefrontSettingService::class)->get($businessId);
         $data['store_profile_id'] = (int) ($data['store_profile_id']

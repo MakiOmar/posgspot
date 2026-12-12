@@ -138,4 +138,59 @@ class DigitalCatalogStockApiTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('success', false);
     }
+
+    public function test_xbox_list_exposes_signin_home_and_full(): void
+    {
+        Http::fake([
+            'accounts.test/api/games/platform/*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 42,
+                        'title' => 'Halo',
+                        'console_family' => 'xbox',
+                        'types' => [
+                            'signin' => ['available' => true, 'stock' => 1, 'price' => 199],
+                            'home' => ['available' => true, 'stock' => 0, 'price' => 149],
+                            'full' => ['available' => true, 'stock' => 1, 'price' => 399],
+                        ],
+                    ],
+                ],
+                'current_page' => 1,
+                'last_page' => 1,
+                'per_page' => 20,
+                'total' => 1,
+            ], 200),
+        ]);
+
+        $this->getJson('/api/storefront/v1/digital/games?platform=xbox')
+            ->assertOk()
+            ->assertJsonPath('data.games.0.console_family', 'xbox')
+            ->assertJsonPath('data.games.0.signin_status', true)
+            ->assertJsonPath('data.games.0.total_signin_stock', 1)
+            ->assertJsonPath('data.games.0.home_status', false)
+            ->assertJsonPath('data.games.0.full_status', true)
+            ->assertJsonPath('data.games.0.signin_price', 199);
+    }
+
+    public function test_xbox_check_stock_accepts_signin_and_rejects_offline(): void
+    {
+        Http::fake([
+            'accounts.test/api/login' => Http::response(['token' => 'test-token'], 200),
+            'accounts.test/api/orders/check_stock' => Http::response([
+                'is_available' => true,
+            ], 200),
+        ]);
+
+        $this->postJson('/api/storefront/v1/digital/check-stock', [
+            'game_id' => 42,
+            'type' => 'signin',
+            'platform' => 'xbox',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->postJson('/api/storefront/v1/digital/check-stock', [
+            'game_id' => 42,
+            'type' => 'offline',
+            'platform' => 'xbox',
+        ])->assertStatus(422);
+    }
 }

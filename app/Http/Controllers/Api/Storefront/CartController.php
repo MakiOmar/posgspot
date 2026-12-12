@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Storefront;
 
 use App\Services\Storefront\CartValidationService;
+use App\Services\Storefront\DigitalGameOffer;
 use App\Support\StorefrontLocale;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,8 +23,8 @@ class CartController extends StorefrontController
             'items.*.digital' => 'nullable|array',
             'items.*.digital.kind' => 'nullable|in:game,card',
             'items.*.digital.game_id' => 'nullable|integer|min:1',
-            'items.*.digital.type' => 'nullable|in:primary,secondary',
-            'items.*.digital.platform' => 'nullable|in:4,5',
+            'items.*.digital.type' => 'nullable|in:'.implode(',', DigitalGameOffer::CART_TYPES),
+            'items.*.digital.platform' => 'nullable|in:'.implode(',', DigitalGameOffer::PLATFORMS),
             'items.*.digital.card_category_id' => 'nullable|integer|min:1',
             'items.*.digital.line_key' => 'nullable|string|max:191',
             'items.*.digital.title' => 'nullable|string|max:255',

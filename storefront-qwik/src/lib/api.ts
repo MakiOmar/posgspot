@@ -1220,9 +1220,9 @@ export function mergeWishlist(token: string, productIds: number[], locale?: stri
   );
 }
 
-/** Digital games listing by PlayStation platform (4 or 5). */
+/** Digital games listing by platform (`4` PS4, `5` PS5, `xbox`). */
 export function fetchDigitalGames(
-  platform: "4" | "5",
+  platform: "4" | "5" | "xbox",
   page = 1,
   locale?: string,
   q?: string,
@@ -1268,8 +1268,8 @@ export function fetchDigitalCardCategories(locale?: string) {
 export function checkDigitalGameStock(
   payload: {
     game_id: number;
-    type: "primary" | "secondary" | "full";
-    platform: "4" | "5";
+    type: "primary" | "secondary" | "full" | "signin" | "home";
+    platform: "4" | "5" | "xbox";
   },
   locale?: string,
 ) {

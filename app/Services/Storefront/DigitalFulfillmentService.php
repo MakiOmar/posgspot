@@ -3,6 +3,7 @@
 namespace App\Services\Storefront;
 
 use App\Services\Accounts\AccountsAllocationService;
+use App\Services\AccountsCatalogService;
 use App\StorefrontDigitalFulfillment;
 use App\Transaction;
 use App\TransactionSellLine;
@@ -445,6 +446,10 @@ class DigitalFulfillmentService
             return 'card|category:'.($item['card_category_id'] ?? '0');
         }
 
-        return 'ps'.($item['platform'] ?? '4').'_'.($item['type'] ?? 'primary').'_stock|game:'.($item['game_id'] ?? '0');
+        return AccountsCatalogService::lineKey(
+            (string) ($item['platform'] ?? '4'),
+            (string) ($item['type'] ?? 'primary'),
+            (int) ($item['game_id'] ?? 0)
+        );
     }
 }

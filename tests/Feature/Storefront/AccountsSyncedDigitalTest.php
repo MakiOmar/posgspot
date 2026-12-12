@@ -254,5 +254,26 @@ class AccountsSyncedDigitalTest extends TestCase
 
         $this->assertNull(AccountsCatalogService::digitalFromSku('ACCOUNTS-GAME-12-PS4-OFFLINE', null, 100.0));
         $this->assertNull(AccountsCatalogService::digitalFromSku('0139', null, 100.0));
+
+        $xbox = AccountsCatalogService::digitalFromSku('ACCOUNTS-GAME-42-XBOX-SIGNIN', 'Halo Signin XBOX', 199.0);
+        $this->assertSame([
+            'kind' => 'game', 'game_id' => 42, 'type' => 'signin', 'platform' => 'xbox',
+            'line_key' => 'xbox_signin_stock|game:42', 'title' => 'Halo Signin XBOX', 'price' => 199.0,
+        ], $xbox);
+        $this->assertSame('ACCOUNTS-GAME-42-XBOX-SIGNIN', AccountsCatalogService::skuForDigital($xbox));
+        $this->assertSame('ACCOUNTS-GAME-42-XBOX-HOME', AccountsCatalogService::skuForDigital([
+            'kind' => 'game', 'game_id' => 42, 'platform' => 'xbox', 'type' => 'home',
+        ]));
+        $this->assertSame('ACCOUNTS-GAME-42-XBOX-FULL', AccountsCatalogService::skuForDigital([
+            'kind' => 'game', 'game_id' => 42, 'platform' => 'xbox', 'type' => 'full',
+        ]));
+        $this->assertNull(AccountsCatalogService::skuForDigital([
+            'kind' => 'game', 'game_id' => 42, 'platform' => 'xbox', 'type' => 'offline',
+        ]));
+        $this->assertFalse(AccountsCatalogService::isOfflineSku('ACCOUNTS-GAME-42-XBOX-SIGNIN'));
+        $this->assertSame('Sign-in', AccountsCatalogService::offerLabel('signin', 'xbox'));
+        $this->assertSame('Home', AccountsCatalogService::offerLabel('home', 'xbox'));
+        $this->assertSame('Full', AccountsCatalogService::offerLabel('full', 'xbox'));
+        $this->assertSame('primary', AccountsCatalogService::offerLabel('primary', '5'));
     }
 }

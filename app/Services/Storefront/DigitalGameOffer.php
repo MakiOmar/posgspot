@@ -13,12 +13,34 @@ final class DigitalGameOffer
     /** @var list<string> */
     public const TYPES = ['primary', 'secondary', 'full'];
 
+    /** Xbox offers. There is no offline slot. @var list<string> */
+    public const XBOX_TYPES = ['signin', 'home', 'full'];
+
+    /** @var list<string> */
+    public const PLATFORMS = ['4', '5', 'xbox'];
+
+    /** Storefront cart / checkout offer tokens (PlayStation and Xbox). @var list<string> */
+    public const CART_TYPES = ['primary', 'secondary', 'full', 'signin', 'home'];
+
+    public static function isXbox(string $platform): bool
+    {
+        return $platform === 'xbox';
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function offersFor(string $platform): array
+    {
+        return self::isXbox($platform) ? self::XBOX_TYPES : self::TYPES;
+    }
+
     /**
      * @param  array<string, mixed>  $game
      */
     public static function stock(array $game, string $platform, string $type): int
     {
-        return self::intField($game, 'ps'.$platform.'_'.$type.'_stock');
+        return self::intField($game, self::field($platform, $type, 'stock'));
     }
 
     /**
@@ -26,7 +48,7 @@ final class DigitalGameOffer
      */
     public static function enabled(array $game, string $platform, string $type): bool
     {
-        $statusKey = 'ps'.$platform.'_'.$type.'_status';
+        $statusKey = self::field($platform, $type, 'status');
         if (array_key_exists($statusKey, $game) && $game[$statusKey] !== null && $game[$statusKey] !== '') {
             return self::boolField($game, $statusKey);
         }
@@ -48,13 +70,15 @@ final class DigitalGameOffer
      */
     public static function price(array $game, string $platform, string $type): float
     {
-        $specific = self::numericOrNull($game, 'ps'.$platform.'_'.$type.'_price');
+        $specific = self::numericOrNull($game, self::field($platform, $type, 'price'));
         if ($specific !== null && $specific > 0) {
             return $specific;
         }
         $generic = match ($type) {
             'secondary' => 'secondary_price',
             'full' => 'full_price',
+            'signin' => 'signin_price',
+            'home' => 'home_price',
             default => 'primary_price',
         };
         $fallback = self::numericOrNull($game, $generic);
@@ -110,17 +134,37 @@ final class DigitalGameOffer
     {
         foreach (['4', '5'] as $platform) {
             foreach (self::TYPES as $type) {
-                $stockKey = 'ps'.$platform.'_'.$type.'_stock';
+                $stockKey = self::field($platform, $type, 'stock');
                 $game[$stockKey] = self::intField($game, $stockKey);
             }
+        }
+        foreach (self::XBOX_TYPES as $type) {
+            $stockKey = self::field('xbox', $type, 'stock');
+            $game[$stockKey] = self::intField($game, $stockKey);
         }
 
         return $game;
     }
 
-    public static function normalizeType(string $type): string
+    public static function normalizeType(string $type, ?string $platform = null): string
     {
+        if ($platform !== null && self::isXbox($platform)) {
+            return in_array($type, self::XBOX_TYPES, true) ? $type : 'signin';
+        }
+        if ($platform === null && in_array($type, ['signin', 'home'], true)) {
+            return $type;
+        }
+
         return in_array($type, self::TYPES, true) ? $type : 'primary';
+    }
+
+    private static function field(string $platform, string $type, string $suffix): string
+    {
+        if (self::isXbox($platform)) {
+            return 'xbox_'.$type.'_'.$suffix;
+        }
+
+        return 'ps'.$platform.'_'.$type.'_'.$suffix;
     }
 
     /**

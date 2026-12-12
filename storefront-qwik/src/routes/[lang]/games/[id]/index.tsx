@@ -15,10 +15,33 @@ import { useLangParam, useSiteSettings } from "~/routes/[lang]/layout";
 
 const emptySkus: DigitalSkus = { primary: null, secondary: null, gift_card: null };
 
+function requestedPlatform(raw: string | null): DigitalPlatform | null {
+  if (raw === "xbox" || raw === "5" || raw === "4") {
+    return raw;
+  }
+  return null;
+}
+
+function platformForGame(
+  game: Record<string, unknown>,
+  fallback: DigitalPlatform,
+): DigitalPlatform {
+  const family = String(game.console_family ?? "");
+  if (
+    family === "xbox" ||
+    game.xbox_signin_price != null ||
+    game.xbox_signin_stock != null
+  ) {
+    return "xbox";
+  }
+  return fallback;
+}
+
 export const useGameDetail = routeLoader$(async ({ params, query }) => {
   const locale = isSupportedLocale(params.lang) ? params.lang : "en";
   const id = Number(params.id);
-  const platform = (query.get("platform") === "5" ? "5" : "4") as DigitalPlatform;
+  const requested = requestedPlatform(query.get("platform"));
+  let platform: DigitalPlatform = requested ?? "4";
 
   if (!Number.isFinite(id) || id <= 0) {
     return {
@@ -33,18 +56,26 @@ export const useGameDetail = routeLoader$(async ({ params, query }) => {
   }
 
   try {
-    // Parallel: detail + also-bought list (no waterfall).
-    const [detailRes, listRes] = await Promise.all([
-      fetchDigitalGame(id, locale),
-      fetchDigitalGames(platform, 1, locale).catch(() => null),
-    ]);
+    const detailPromise = fetchDigitalGame(id, locale);
+    const listPromise = requested
+      ? fetchDigitalGames(platform, 1, locale).catch(() => null)
+      : null;
+    const detailRes = await detailPromise;
+    const game = detailRes.data.game as Record<string, unknown>;
+    if (!requested) {
+      platform = platformForGame(game, platform);
+    }
+    const listRes =
+      listPromise && platform === (requested ?? platform)
+        ? await listPromise
+        : await fetchDigitalGames(platform, 1, locale).catch(() => null);
 
     const games = (listRes?.data.games ?? []) as DigitalGameSummary[];
     const alsoBought = games.filter((g) => Number(g.id) !== id).slice(0, 4);
 
     return {
       ok: true as const,
-      game: detailRes.data.game as Record<string, unknown>,
+      game,
       skus: detailRes.data.skus,
       platform,
       alsoBought,
@@ -144,14 +175,22 @@ export const head: DocumentHead = ({ resolveValue, url }) => {
     ? `${titleRaw} — ${settings.business_name}`
     : `${tStatic(lang, "digital.gameNotFound")} — ${settings.business_name}`;
   const description = game
-    ? tStatic(lang, "digital.gameDetailDescription", { title: titleRaw })
+    ? tStatic(
+        lang,
+        detail.platform === "xbox"
+          ? "digital.gameDetailDescriptionXbox"
+          : "digital.gameDetailDescription",
+        { title: titleRaw },
+      )
     : tStatic(lang, "digital.gameNotFound");
   const path = game ? `/games/${String(game.id)}` : "/games";
   const image =
     game &&
-    (detail.platform === "5"
-      ? String(game.ps5_image_url ?? game.image_url ?? "")
-      : String(game.ps4_image_url ?? game.image_url ?? ""));
+    (detail.platform === "xbox"
+      ? String(game.xbox_image_url ?? game.image_url ?? "")
+      : detail.platform === "5"
+        ? String(game.ps5_image_url ?? game.image_url ?? "")
+        : String(game.ps4_image_url ?? game.image_url ?? ""));
 
   return withStorefrontThemeHead(
     {

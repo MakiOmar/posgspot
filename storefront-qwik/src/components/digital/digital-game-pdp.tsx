@@ -13,8 +13,9 @@ import { notifyAddedToCart } from "~/lib/cart-feedback";
 import { useCart } from "~/lib/cart-context";
 import { ApiError, checkDigitalGameStock } from "~/lib/api";
 import {
-  DIGITAL_OFFER_TYPES,
   digitalGalleryUrls,
+  digitalLineKey,
+  offersForPlatform,
   digitalOfferEnabled,
   digitalOfferInStock,
   digitalOfferPrice,
@@ -61,6 +62,12 @@ function offerI18nKey(offer: DigitalOfferType): string {
   if (offer === "full") {
     return "digital.full";
   }
+  if (offer === "signin") {
+    return "digital.signin";
+  }
+  if (offer === "home") {
+    return "digital.home";
+  }
   return "digital.primary";
 }
 
@@ -77,6 +84,10 @@ function posSkuForOffer(
   const synced = (game.pos_offers as DigitalPosOffers | undefined)?.[platform]?.[offer];
   if (synced) {
     return synced;
+  }
+  // Xbox lines must use the synced Xbox product. A PlayStation placeholder would fail the SKU check.
+  if (platform === "xbox") {
+    return null;
   }
   return offer === "secondary" ? skus.secondary : skus.primary;
 }
@@ -103,7 +114,7 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
     const gameData = props.game;
     const plat = props.platform;
     const next: Partial<Record<DigitalOfferType, boolean>> = {};
-    for (const offer of DIGITAL_OFFER_TYPES) {
+    for (const offer of offersForPlatform(plat)) {
       if (!digitalOfferInStock(gameData, plat, offer)) {
         next[offer] = true;
         continue;
@@ -135,7 +146,8 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
       : null;
   const reviews = digitalReviewsFromGame(game);
 
-  const offerMeta = DIGITAL_OFFER_TYPES.map((type) => {
+  const offerTypes = offersForPlatform(platform);
+  const offerMeta = offerTypes.map((type) => {
     const ok = digitalOfferEnabled(game, platform, type);
     const price = digitalOfferPrice(game, platform, type);
     const inStock =
@@ -162,19 +174,23 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
   const pagePath = localePath(lang, `/games/${String(game.id)}`);
   const pageUrl = `${origin}${pagePath}`;
   const offerLabel = tStatic(lang, offerI18nKey(activeOffer));
-  const waMessage = tStatic(lang, "digital.askWhatsAppMessage", {
-    title,
-    platform: String(platform),
-    offer: offerLabel,
-    url: pageUrl,
-  });
+  const waMessage = tStatic(
+    lang,
+    platform === "xbox" ? "digital.askWhatsAppMessageXbox" : "digital.askWhatsAppMessage",
+    {
+      title,
+      platform: String(platform),
+      offer: offerLabel,
+      url: pageUrl,
+    },
+  );
   const waHref = buildWhatsAppUrl(props.askWhatsApp, waMessage);
 
   const addSelected$ = $(async () => {
     const gameData = props.game;
     const plat = props.platform;
     let offer: DigitalOfferType = selected.value;
-    const available = DIGITAL_OFFER_TYPES.filter(
+    const available = offersForPlatform(plat).filter(
       (t) =>
         digitalOfferEnabled(gameData, plat, t) &&
         digitalOfferPrice(gameData, plat, t) > 0,
@@ -202,10 +218,13 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
 
     const gameTitle = String(gameData.title ?? title);
     const gameImage =
-      plat === "5"
-        ? String(gameData.ps5_image_url ?? gameData.image_url ?? image)
-        : String(gameData.ps4_image_url ?? gameData.image_url ?? image);
+      plat === "xbox"
+        ? String(gameData.xbox_image_url ?? gameData.image_url ?? image)
+        : plat === "5"
+          ? String(gameData.ps5_image_url ?? gameData.image_url ?? image)
+          : String(gameData.ps4_image_url ?? gameData.image_url ?? image);
     const label = tStatic(lang, offerI18nKey(offer));
+    const consoleName = plat === "xbox" ? "Xbox" : `PS${plat}`;
 
     pending.value = true;
     try {
@@ -228,8 +247,8 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
         game_id: Number(gameData.id),
         type: offer,
         platform: plat,
-        line_key: `ps${plat}_${offer}_stock|game:${gameData.id}`,
-        title: `${gameTitle} (${label} · PS${plat})`,
+        line_key: digitalLineKey(plat, offer, String(gameData.id)),
+        title: `${gameTitle} (${label} · ${consoleName})`,
         price,
       };
       await addCartItem(cart, {
@@ -309,7 +328,11 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
             </span>
 
             <h1 class="digital-pdp__title">{title}</h1>
-            <p class="footer-muted">{tStatic(lang, "digital.platformLabel", { platform })}</p>
+            <p class="footer-muted">
+              {platform === "xbox"
+                ? tStatic(lang, "digital.platformLabelXbox")
+                : tStatic(lang, "digital.platformLabel", { platform })}
+            </p>
 
             <a href="#product-reviews" class="pdp-rating pdp-rating--link">
               <StarRating
@@ -366,7 +389,14 @@ export const DigitalGamePdp = component$<DigitalGamePdpProps>((props) => {
 
             <aside class="digital-pdp__notice" role="note">
               <strong>{tStatic(lang, "digital.importantNoticeTitle")}</strong>
-              <p>{tStatic(lang, "digital.importantNoticeBody")}</p>
+              <p>
+                {tStatic(
+                  lang,
+                  platform === "xbox"
+                    ? "digital.importantNoticeBodyXbox"
+                    : "digital.importantNoticeBody",
+                )}
+              </p>
             </aside>
 
             <div class="pdp-actions">

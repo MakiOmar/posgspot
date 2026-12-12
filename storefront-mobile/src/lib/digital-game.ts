@@ -1,9 +1,36 @@
-/** PlayStation platform on digital catalog routes (`4` = PS4, `5` = PS5). */
-export type DigitalPlatform = "4" | "5";
-export type DigitalOfferType = "primary" | "secondary" | "full";
+/** Digital catalog platform (`4` = PS4, `5` = PS5, `xbox` = Xbox). */
+export type DigitalPlatform = "4" | "5" | "xbox";
+export type DigitalOfferType = "primary" | "secondary" | "full" | "signin" | "home";
 export type DigitalProductType = "game" | "subscription";
 
+/** PlayStation offers. Xbox uses `offersForPlatform`. */
 export const DIGITAL_OFFER_TYPES: DigitalOfferType[] = ["primary", "secondary", "full"];
+export const XBOX_OFFER_TYPES: DigitalOfferType[] = ["signin", "home", "full"];
+
+export function isXboxPlatform(platform: DigitalPlatform): boolean {
+  return platform === "xbox";
+}
+
+export function offersForPlatform(platform: DigitalPlatform): DigitalOfferType[] {
+  return isXboxPlatform(platform) ? XBOX_OFFER_TYPES : DIGITAL_OFFER_TYPES;
+}
+
+export function digitalLineKey(
+  platform: DigitalPlatform,
+  type: DigitalOfferType,
+  gameId: number | string,
+): string {
+  const prefix = platform === "xbox" ? `xbox_${type}` : `ps${platform}_${type}`;
+  return `${prefix}_stock|game:${gameId}`;
+}
+
+function offerField(
+  platform: DigitalPlatform,
+  type: DigitalOfferType,
+  suffix: "stock" | "status" | "price",
+): string {
+  return platform === "xbox" ? `xbox_${type}_${suffix}` : `ps${platform}_${type}_${suffix}`;
+}
 
 export interface DigitalReviewItem {
   id: number;
@@ -35,9 +62,11 @@ export function digitalGalleryUrls(
   platform: DigitalPlatform,
 ): string[] {
   const cover =
-    platform === "5"
-      ? String(game.ps5_image_url ?? game.image_url ?? "")
-      : String(game.ps4_image_url ?? game.image_url ?? "");
+    platform === "xbox"
+      ? String(game.xbox_image_url ?? game.image_url ?? "")
+      : platform === "5"
+        ? String(game.ps5_image_url ?? game.image_url ?? "")
+        : String(game.ps4_image_url ?? game.image_url ?? "");
   const out: string[] = [];
   const seen = new Set<string>();
   const push = (src: string) => {
@@ -100,12 +129,12 @@ export function pickDefaultDigitalOffer(
   game: Record<string, unknown>,
   platform: DigitalPlatform,
 ): DigitalOfferType {
-  for (const type of DIGITAL_OFFER_TYPES) {
+  for (const type of offersForPlatform(platform)) {
     if (digitalOfferEnabled(game, platform, type) && digitalOfferPrice(game, platform, type) > 0) {
       return type;
     }
   }
-  return "primary";
+  return platform === "xbox" ? "signin" : "primary";
 }
 
 export function digitalOfferStock(
@@ -113,7 +142,7 @@ export function digitalOfferStock(
   platform: DigitalPlatform,
   type: DigitalOfferType,
 ): number {
-  const key = `ps${platform}_${type}_stock`;
+  const key = offerField(platform, type, "stock");
   if (!hasOwn(game, key) || game[key] === null || game[key] === "") {
     return 0;
   }
@@ -125,7 +154,7 @@ export function digitalOfferEnabled(
   platform: DigitalPlatform,
   type: DigitalOfferType,
 ): boolean {
-  const key = `ps${platform}_${type}_status`;
+  const key = offerField(platform, type, "status");
   if (hasOwn(game, key) && game[key] !== null && game[key] !== "") {
     const value = game[key];
     return value === true || value === 1 || value === "1";
@@ -141,12 +170,20 @@ export function digitalOfferPrice(
   platform: DigitalPlatform,
   type: DigitalOfferType,
 ): number {
-  const specific = asNumber(game[`ps${platform}_${type}_price`]);
+  const specific = asNumber(game[offerField(platform, type, "price")]);
   if (specific > 0) {
     return specific;
   }
   const genericKey =
-    type === "secondary" ? "secondary_price" : type === "full" ? "full_price" : "primary_price";
+    type === "secondary"
+      ? "secondary_price"
+      : type === "full"
+        ? "full_price"
+        : type === "signin"
+          ? "signin_price"
+          : type === "home"
+            ? "home_price"
+            : "primary_price";
   const generic = asNumber(game[genericKey]);
   return generic > 0 ? generic : 0;
 }
@@ -168,21 +205,48 @@ export function digitalListGameInStock(game: {
   primary_status?: boolean | number | null;
   secondary_status?: boolean | number | null;
   full_status?: boolean | number | null;
+  signin_status?: boolean | number | null;
+  home_status?: boolean | number | null;
   total_primary_stock?: number | string | null;
   total_secondary_stock?: number | string | null;
   total_full_stock?: number | string | null;
+  total_signin_stock?: number | string | null;
+  total_home_stock?: number | string | null;
 }): boolean {
-  const primaryStock = asNumber(game.total_primary_stock);
-  const secondaryStock = asNumber(game.total_secondary_stock);
-  const fullStock = asNumber(game.total_full_stock);
-  const primaryOk = game.primary_status === true || game.primary_status === 1;
-  const secondaryOk = game.secondary_status === true || game.secondary_status === 1;
-  const fullOk = game.full_status === true || game.full_status === 1;
-  return (
-    (primaryOk && primaryStock > 0) ||
-    (secondaryOk && secondaryStock > 0) ||
-    (fullOk && fullStock > 0)
-  );
+  const rows: Array<[boolean | number | null | undefined, number | string | null | undefined]> = [
+    [game.primary_status, game.total_primary_stock],
+    [game.secondary_status, game.total_secondary_stock],
+    [game.signin_status, game.total_signin_stock],
+    [game.home_status, game.total_home_stock],
+    [game.full_status, game.total_full_stock],
+  ];
+  return rows.some(([status, stock]) => {
+    const on = status === true || status === 1;
+    return on && asNumber(stock) > 0;
+  });
+}
+
+/** First positive list price across PlayStation and Xbox offers. */
+export function digitalListCardPrice(game: {
+  primary_price?: number | string | null;
+  secondary_price?: number | string | null;
+  signin_price?: number | string | null;
+  home_price?: number | string | null;
+  full_price?: number | string | null;
+}): number {
+  for (const value of [
+    game.primary_price,
+    game.secondary_price,
+    game.signin_price,
+    game.home_price,
+    game.full_price,
+  ]) {
+    const price = asNumber(value);
+    if (price > 0) {
+      return price;
+    }
+  }
+  return 0;
 }
 
 export function liveCheckStockIsOut(data: {
