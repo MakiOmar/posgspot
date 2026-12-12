@@ -99,10 +99,11 @@ else
   git -C kb pull --ff-only
 fi
 git -C kb rev-parse --short HEAD
-mkdir -p data/kb_storage data/dumps
-# Keep git metadata root-owned so subsequent pulls work; only storage is writable by the app.
-chown -R spotftp:www-data data/kb_storage 2>/dev/null || true
-chown -R www-data:www-data data/kb_storage 2>/dev/null || true
+mkdir -p data/dumps
+# Host bind replaces image storage/; seed Laravel dirs as www-data (uid 33).
+mkdir -p data/kb_storage/{{app/public,framework/{{cache/data,sessions,testing,views}},logs}}
+chown -R 33:33 data/kb_storage
+chmod -R ug+rwX data/kb_storage
 """,
             300,
         ),
