@@ -1,6 +1,6 @@
-# Production compose — POS + Accounts + Qwik storefront on gamesspoteg.com (behind Cloudflare)
+# Production compose — POS + Accounts + KB + Qwik storefront on gamesspoteg.com (behind Cloudflare)
 # Deploy to: /opt/spot-staging on the VPS (never commit real .env secrets)
-# Hosts come from the compose .env: SHOP_DOMAIN, POS_DOMAIN, ACCOUNTS_DOMAIN.
+# Hosts come from the compose .env: SHOP_DOMAIN, POS_DOMAIN, ACCOUNTS_DOMAIN, KB_DOMAIN.
 # HTTP → HTTPS is an entrypoint redirect in traefik/traefik.yml; routers below are HTTPS only.
 
 name: spot-staging
@@ -217,6 +217,34 @@ services:
       - mysql
     networks:
       - spot_internal
+
+  kb:
+    image: spot-staging/kb:latest
+    build:
+      context: ./kb
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./kb/.env
+    volumes:
+      - ./kb/.env:/var/www/html/.env:ro
+      - ./data/kb_storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - spot_edge
+      - spot_internal
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=spot_edge
+      - traefik.http.routers.kb.rule=Host(`${KB_DOMAIN:-kb.gamesspoteg.com}`)
+      - traefik.http.routers.kb.entrypoints=websecure
+      - traefik.http.routers.kb.tls=true
+      - traefik.http.routers.kb.tls.certresolver=le
+      - traefik.http.services.kb.loadbalancer.server.port=8080
 
   storefront:
     build:
