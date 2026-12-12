@@ -1,4 +1,12 @@
 # Build context: /opt/spot-staging/kb (git checkout). Vite assets are built here — never upload local bundles.
+FROM serversideup/php:8.3-fpm-nginx AS vendor
+
+USER root
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-scripts
+
 FROM node:22-bookworm-slim AS assets
 
 WORKDIR /app
@@ -7,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+COPY --from=vendor /app/vendor ./vendor
 RUN npm run build
 
 FROM serversideup/php:8.3-fpm-nginx
