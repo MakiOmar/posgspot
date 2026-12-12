@@ -93,6 +93,10 @@ set_kv kb/.env TRUSTED_PROXIES "$TRUSTED"
 # Browser-reachable deep links (not Docker-internal hosts)
 set_kv kb/.env POS_BASE_URL "https://${POS}"
 set_kv kb/.env ACCOUNTS_BASE_URL "https://${ACC}"
+# Keep AI off until an operator sets OPENAI_API_KEY in kb/.env
+if ! grep -qE '^OPENAI_API_KEY=.+' kb/.env; then
+  set_kv kb/.env KB_AI_ENABLED false
+fi
 
 if ! grep -q '^APP_KEY=base64:' kb/.env; then
   # Generate inside a throwaway container if the image already exists; else openssl.

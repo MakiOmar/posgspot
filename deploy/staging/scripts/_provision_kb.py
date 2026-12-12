@@ -90,6 +90,8 @@ SHOW DATABASES LIKE 'kb_live';
             f"""
 set -euo pipefail
 cd {STAGING}
+git config --global --add safe.directory {STAGING}/pos || true
+git config --global --add safe.directory {STAGING}/kb || true
 git -C pos pull --ff-only
 if [ ! -d kb/.git ]; then
   git clone {KB_REPO} kb
@@ -98,7 +100,9 @@ else
 fi
 git -C kb rev-parse --short HEAD
 mkdir -p data/kb_storage data/dumps
-chown -R spotftp:www-data kb data/kb_storage 2>/dev/null || true
+# Keep git metadata root-owned so subsequent pulls work; only storage is writable by the app.
+chown -R spotftp:www-data data/kb_storage 2>/dev/null || true
+chown -R www-data:www-data data/kb_storage 2>/dev/null || true
 """,
             300,
         ),
