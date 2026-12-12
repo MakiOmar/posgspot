@@ -4,6 +4,9 @@ FROM serversideup/php:8.3-fpm-nginx AS vendor
 USER root
 WORKDIR /app
 
+# Filament requires ext-intl
+RUN install-php-extensions intl
+
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-scripts
 
@@ -23,7 +26,8 @@ FROM serversideup/php:8.3-fpm-nginx
 USER root
 WORKDIR /var/www/html
 
-RUN apt-get update \
+RUN install-php-extensions intl \
+ && apt-get update \
  && apt-get install -y --no-install-recommends git unzip \
  && rm -rf /var/lib/apt/lists/*
 
