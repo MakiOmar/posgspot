@@ -15,6 +15,7 @@ use DB;
 use Illuminate\Http\Request;
 use Spatie\Activitylog\Models\Activity;
 use App\Events\StockTransferCreatedOrModified;
+use App\Services\Stock\StockLedgerAuditor;
 
 class StockTransferController extends Controller
 {
@@ -661,6 +662,20 @@ class StockTransferController extends Controller
                 $deleted_sell_purchase_ids = [];
                 $products = []; //variation_id as array
 
+                $auditor = app(StockLedgerAuditor::class);
+                $lotAuditBefore = [];
+                if ($auditor->enabled()) {
+                    foreach ($sell_lines as $sell_line) {
+                        $vid = (int) $sell_line->variation_id;
+                        if (! isset($lotAuditBefore[$vid])) {
+                            $lotAuditBefore[$vid] = $auditor->snapshot(
+                                (int) $sell_transfer->location_id,
+                                $vid
+                            );
+                        }
+                    }
+                }
+
                 foreach ($sell_lines as $sell_line) {
                     $purchase_sell_line = TransactionSellLinesPurchaseLines::where('sell_line_id', $sell_line->id)->first();
 
@@ -680,6 +695,23 @@ class StockTransferController extends Controller
                             $products[$sell_line->variation_id]['product_id'] = $sell_line->product_id;
                         }
                     }
+                }
+
+                foreach ($lotAuditBefore as $variationId => $before) {
+                    if ($before === null) {
+                        continue;
+                    }
+                    $auditor->recordAfter(
+                        (int) $sell_transfer->location_id,
+                        (int) $variationId,
+                        'StockTransferController::delete quantity_sold',
+                        [
+                            'transaction_id' => $sell_transfer->id,
+                            'transaction_type' => 'sell_transfer',
+                            'ref_no' => $sell_transfer->ref_no,
+                        ],
+                        $before
+                    );
                 }
 
                 //Update quantity available in both location

@@ -20,6 +20,7 @@ use App\VariationGroupPrice;
 use App\VariationLocationDetails;
 use App\VariationTemplate;
 use App\VariationValueTemplate;
+use App\Services\Stock\StockLedgerAuditor;
 use Illuminate\Support\Facades\DB;
 
 class ProductUtil extends Util
@@ -362,6 +363,9 @@ class ProductUtil extends Util
 
         //Check if stock is enabled or not.
         if ($product->enable_stock == 1 && $qty_difference != 0) {
+            $auditor = app(StockLedgerAuditor::class);
+            $before = $auditor->enabled() ? $auditor->snapshot((int) $location_id, (int) $variation_id) : null;
+
             $variation = Variation::where('id', $variation_id)
                             ->where('product_id', $product_id)
                             ->first();
@@ -384,6 +388,16 @@ class ProductUtil extends Util
 
             $variation_location_d->qty_available += $qty_difference;
             $variation_location_d->save();
+
+            if ($before !== null) {
+                $auditor->recordAfter(
+                    (int) $location_id,
+                    (int) $variation_id,
+                    'ProductUtil::updateProductQuantity',
+                    ['qty_delta' => $qty_difference],
+                    $before
+                );
+            }
         }
 
         return true;
@@ -407,6 +421,9 @@ class ProductUtil extends Util
 
         //Check if stock is enabled or not.
         if ($product->enable_stock == 1) {
+            $auditor = app(StockLedgerAuditor::class);
+            $before = $auditor->enabled() ? $auditor->snapshot((int) $location_id, (int) $variation_id) : null;
+
             //Decrement Quantity in variations location table
             $details = VariationLocationDetails::where('variation_id', $variation_id)
                 ->where('product_id', $product_id)
@@ -426,6 +443,16 @@ class ProductUtil extends Util
             }
 
             $details->decrement('qty_available', $qty_difference);
+
+            if ($before !== null) {
+                $auditor->recordAfter(
+                    (int) $location_id,
+                    (int) $variation_id,
+                    'ProductUtil::decreaseProductQuantity',
+                    ['qty_delta' => -$qty_difference],
+                    $before
+                );
+            }
         }
 
         return true;

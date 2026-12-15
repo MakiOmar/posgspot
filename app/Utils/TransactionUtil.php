@@ -24,6 +24,7 @@ use App\TransactionSellLine;
 use App\TransactionSellLinesPurchaseLines;
 use App\Variation;
 use App\VariationLocationDetails;
+use App\Services\Stock\StockLedgerAuditor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\CashRegister;
@@ -3341,6 +3342,11 @@ class TransactionUtil extends Util
                 continue;
             }
 
+            $auditor = app(StockLedgerAuditor::class);
+            $auditBefore = $auditor->enabled()
+                ? $auditor->snapshot((int) $business['location_id'], (int) $line->variation_id)
+                : null;
+
             $qty_sum_query = $this->get_pl_quantity_sum_string('PL');
 
             //Get purchase lines, only for products with enable stock.
@@ -3495,6 +3501,20 @@ class TransactionUtil extends Util
                     $business_name = optional(Business::find($business['id']))->name;
                     $location_name = optional(BusinessLocation::find($business['location_id']))->name;
                     \Log::emergency($mismatch_error.' Business: '.$business_name.' Location: '.$location_name);
+                    if ($auditBefore !== null || $auditor->enabled()) {
+                        $auditor->recordMismatch(
+                            (int) $business['location_id'],
+                            (int) $line->variation_id,
+                            'TransactionUtil::mapPurchaseSell',
+                            $mismatch_error,
+                            [
+                                'mapping_type' => $mapping_type,
+                                'qty_unmapped' => abs($qty_selling),
+                                'line_id' => $line->id ?? null,
+                            ],
+                            $auditBefore
+                        );
+                    }
                     throw new PurchaseSellMismatch($mismatch_error);
                 } else {
                     //Mapping with no purchase line
@@ -3513,6 +3533,20 @@ class TransactionUtil extends Util
             }
             if (! empty($purchase_sell_map)) {
                 TransactionSellLinesPurchaseLines::insert($purchase_sell_map);
+            }
+
+            if ($auditBefore !== null) {
+                $auditor->recordAfter(
+                    (int) $business['location_id'],
+                    (int) $line->variation_id,
+                    'TransactionUtil::mapPurchaseSell',
+                    [
+                        'mapping_type' => $mapping_type,
+                        'line_id' => $line->id ?? null,
+                        'quantity' => $line->quantity ?? null,
+                    ],
+                    $auditBefore
+                );
             }
         }
     }
@@ -3720,6 +3754,32 @@ class TransactionUtil extends Util
      * @return void
      */
     public function adjustMappingPurchaseSellAfterEditingPurchase($before_status, $transaction, $delete_purchase_lines)
+    {
+        $auditor = app(StockLedgerAuditor::class);
+        if ($auditor->enabled()) {
+            return $auditor->withSource(
+                'TransactionUtil::adjustMappingPurchaseSellAfterEditingPurchase',
+                function () use ($before_status, $transaction, $delete_purchase_lines) {
+                    return $this->adjustMappingPurchaseSellAfterEditingPurchaseBody(
+                        $before_status,
+                        $transaction,
+                        $delete_purchase_lines
+                    );
+                }
+            );
+        }
+
+        return $this->adjustMappingPurchaseSellAfterEditingPurchaseBody(
+            $before_status,
+            $transaction,
+            $delete_purchase_lines
+        );
+    }
+
+    /**
+     * Body of adjustMappingPurchaseSellAfterEditingPurchase (source override applied by wrapper).
+     */
+    private function adjustMappingPurchaseSellAfterEditingPurchaseBody($before_status, $transaction, $delete_purchase_lines)
     {
         if ($before_status == 'received' && $transaction->status == 'received') {
             //Check if there is some irregularities between purchase & sell and make appropiate adjustment.

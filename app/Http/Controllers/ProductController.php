@@ -29,6 +29,7 @@ use Yajra\DataTables\Facades\DataTables;
 use App\Events\ProductsCreatedOrModified;
 use App\TransactionSellLine;
 use App\Services\ProductDeletionGuard;
+use App\Services\Stock\StockLedgerAuditor;
 use App\Services\Storefront\StorefrontMediaLibraryService;
 
 class ProductController extends Controller
@@ -2360,11 +2361,31 @@ class ProductController extends Controller
 
             //if mismach found update stock in variation location details
             if (isset($stock_history[0]) && (float) $stock_details['current_stock'] != (float) $stock_history[0]['stock']) {
+                $locationId = (int) request()->input('location_id');
+                $variationId = (int) $id;
+                $auditor = app(StockLedgerAuditor::class);
+                $before = $auditor->enabled() ? $auditor->snapshot($locationId, $variationId) : null;
+
                 VariationLocationDetails::where('variation_id',
                                             $id)
-                                    ->where('location_id', request()->input('location_id'))
+                                    ->where('location_id', $locationId)
                                     ->update(['qty_available' => $stock_history[0]['stock']]);
                 $stock_details['current_stock'] = $stock_history[0]['stock'];
+
+                if ($before !== null) {
+                    $after = $auditor->snapshot($locationId, $variationId);
+                    if ($after !== null) {
+                        $auditor->recordSilentVldRewrite(
+                            $after,
+                            $before,
+                            'ProductController::productStockHistory',
+                            [
+                                'history_stock' => (float) $stock_history[0]['stock'],
+                                'previous_vld' => (float) $before['vld'],
+                            ]
+                        );
+                    }
+                }
             }
 
             return view('product.stock_history_details')
