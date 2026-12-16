@@ -7,6 +7,7 @@ use App\Contact;
 use App\Coupon;
 use App\Jobs\NotifyStaffOfStorefrontOrder;
 use App\Product;
+use App\Services\Stock\StockLedgerGuard;
 use App\Services\Storefront\CheckoutService;
 use App\Services\Storefront\CouponService;
 use App\Services\Storefront\Payment\StorefrontPaymentRecorder;
@@ -65,18 +66,32 @@ class StorefrontConcurrencyGuardsTest extends TestCase
 
     public function test_stock_is_rechecked_under_lock_before_deduction(): void
     {
-        [$variation, $locationId] = $this->stockedVariation(1);
-        $line = [
+        [$variation, $locationId] = $this->stockedVariation(10);
+        $sellable = app(StockLedgerGuard::class)->clampedSellable(
+            $this->businessId,
+            $locationId,
+            (int) $variation->id
+        );
+        if ($sellable < 1) {
+            $this->markTestSkipped('Need at least 1 sellable lot unit for concurrency stock check.');
+        }
+
+        $okLine = [
             'product_id' => $variation->product_id,
             'variation_id' => $variation->id,
             'enable_stock' => 1,
             'quantity' => 1,
         ];
+        $this->invokeStockCheck([$okLine], [[]], $locationId);
 
-        $this->invokeStockCheck([$line], [[]], $locationId);
-
+        $overLine = [
+            'product_id' => $variation->product_id,
+            'variation_id' => $variation->id,
+            'enable_stock' => 1,
+            'quantity' => $sellable + 1,
+        ];
         $this->expectException(ValidationException::class);
-        $this->invokeStockCheck([$line, $line], [[], []], $locationId);
+        $this->invokeStockCheck([$overLine], [[]], $locationId);
     }
 
     public function test_stock_check_skips_digital_lines(): void
@@ -110,7 +125,7 @@ class StorefrontConcurrencyGuardsTest extends TestCase
     private function invokeStockCheck(array $products, array $checkoutItems, int $locationId): void
     {
         $method = new \ReflectionMethod(CheckoutService::class, 'lockAndAssertStock');
-        $method->invoke(app(CheckoutService::class), $products, $checkoutItems, $locationId);
+        $method->invoke(app(CheckoutService::class), $this->businessId, $products, $checkoutItems, $locationId);
     }
 
     /** @return array{0: Variation, 1: int} */

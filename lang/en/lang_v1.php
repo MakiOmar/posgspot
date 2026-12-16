@@ -1310,6 +1310,7 @@ return [
     'deactivate' => 'Deactivate',
     'add_quotation' => 'Add Quotation',
     'product_stock_history' => 'Product stock history',
+    'stock_history_calculated' => 'History-calculated stock',
     'quantities_in' => 'Quantities In',
     'quantities_out' => 'Quantities Out',
     'in' => 'In',

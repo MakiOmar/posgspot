@@ -203,13 +203,9 @@ class OpeningStockController extends Controller
                                     $purchase_line = PurchaseLine::findOrFail($pl['purchase_line_id']);
                                     //Quantity = remaining + used
                                     $qty_remaining = $qty_remaining + $purchase_line->quantity_used;
-
-                                    if ($qty_remaining != 0) {
-                                        //Calculate transaction total
-                                        $old_qty = $purchase_line->quantity;
-
-                                        $this->productUtil->updateProductQuantity($location_id, $product->id, $vid, $qty_remaining, $old_qty, null, false);
-                                    }
+                                    $old_qty = $purchase_line->quantity;
+                                    // Apply VLD delta even when new qty is 0 (clears prior opening stock).
+                                    $this->productUtil->updateProductQuantity($location_id, $product->id, $vid, $qty_remaining, $old_qty, null, false);
                                 } else {
                                     if ($qty_remaining != 0) {
 
@@ -454,11 +450,9 @@ class OpeningStockController extends Controller
                             if (isset($pl['purchase_line_id'])) {
                                 $purchase_line = PurchaseLine::findOrFail($pl['purchase_line_id']);
                                 $qty_remaining = $qty_remaining + $purchase_line->quantity_used;
-
-                                if ($qty_remaining != 0) {
-                                    $old_qty = $purchase_line->quantity;
-                                    $this->productUtil->updateProductQuantity($location_id, $product->id, $vid, $qty_remaining, $old_qty, null, false);
-                                }
+                                $old_qty = $purchase_line->quantity;
+                                // Apply VLD delta even when new qty is 0 (clears prior opening stock).
+                                $this->productUtil->updateProductQuantity($location_id, $product->id, $vid, $qty_remaining, $old_qty, null, false);
                             } elseif ($qty_remaining != 0) {
                                 $purchase_line = new PurchaseLine();
                                 $purchase_line->product_id = $product->id;

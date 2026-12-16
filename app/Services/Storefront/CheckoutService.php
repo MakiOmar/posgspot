@@ -2,8 +2,12 @@
 
 namespace App\Services\Storefront;
 
+use App\Business;
 use App\Contact;
+use App\Exceptions\PurchaseSellMismatch;
+use App\Exceptions\StockLedgerImbalance;
 use App\Services\AccountsCatalogService;
+use App\Services\Stock\StockLedgerGuard;
 use App\Transaction;
 use App\Services\Storefront\Payment\PaymentGatewayManager;
 use App\Coupon;
@@ -32,6 +36,7 @@ class CheckoutService
         private CouponService $couponService,
         private PaymentGatewayManager $paymentGateways,
         private DigitalCatalogService $digitalCatalog,
+        private StockLedgerGuard $stockLedgerGuard,
     ) {
     }
 
@@ -248,10 +253,15 @@ class CheckoutService
 
             // Quotations do not decrease stock until staff converts to a final sale (Accounts pattern).
             if (! $asQuotation) {
-                $this->lockAndAssertStock($input['products'], $checkoutItems, $locationId);
+                $this->lockAndAssertStock($businessId, $input['products'], $checkoutItems, $locationId);
+                $gapBefore = [];
                 foreach ($input['products'] as $product) {
                     $decreaseQty = (float) $product['quantity'];
                     if ($product['enable_stock']) {
+                        $vid = (int) $product['variation_id'];
+                        if (! isset($gapBefore[$vid])) {
+                            $gapBefore[$vid] = $this->stockLedgerGuard->snapshot($businessId, $locationId, $vid);
+                        }
                         $this->productUtil->decreaseProductQuantity(
                             $product['product_id'],
                             $product['variation_id'],
@@ -262,6 +272,45 @@ class CheckoutService
                     if (($product['product_type'] ?? '') === 'combo') {
                         $comboDetails = $this->productUtil->resolveComboDetailsForStockAdjustment($product, false);
                         $this->productUtil->decreaseProductQuantityCombo($comboDetails, $locationId);
+                    }
+                }
+
+                $stockLines = $transaction->sell_lines()
+                    ->whereHas('product', fn ($q) => $q->where('enable_stock', 1))
+                    ->get();
+                if ($stockLines->isNotEmpty()) {
+                    $business = Business::query()->findOrFail($businessId);
+                    $posSettings = $business->pos_settings;
+                    if (is_string($posSettings)) {
+                        $posSettings = json_decode($posSettings, true) ?: [];
+                    }
+                    $mapBusiness = [
+                        'id' => $businessId,
+                        'accounting_method' => $business->accounting_method,
+                        'location_id' => $locationId,
+                        'pos_settings' => is_array($posSettings) ? $posSettings : [],
+                    ];
+                    try {
+                        $this->transactionUtil->mapPurchaseSell($mapBusiness, $stockLines, 'purchase');
+                    } catch (PurchaseSellMismatch $e) {
+                        throw ValidationException::withMessages([
+                            'items' => ['Some items just went out of stock. Please review your cart.'],
+                        ]);
+                    }
+                    foreach ($gapBefore as $vid => $before) {
+                        try {
+                            $this->stockLedgerGuard->assertNoNewDrift(
+                                $businessId,
+                                $locationId,
+                                (int) $vid,
+                                $before,
+                                'storefront_checkout'
+                            );
+                        } catch (StockLedgerImbalance $e) {
+                            throw ValidationException::withMessages([
+                                'items' => ['Some items just went out of stock. Please review your cart.'],
+                            ]);
+                        }
                     }
                 }
             }
@@ -312,7 +361,7 @@ class CheckoutService
      * @param  list<array<string, mixed>>  $products
      * @param  list<array<string, mixed>>  $checkoutItems
      */
-    private function lockAndAssertStock(array $products, array $checkoutItems, int $locationId): void
+    private function lockAndAssertStock(int $businessId, array $products, array $checkoutItems, int $locationId): void
     {
         $required = [];
         foreach ($products as $index => $product) {
@@ -329,12 +378,15 @@ class CheckoutService
         ksort($required);
 
         foreach ($required as $variationId => $need) {
-            $available = VariationLocationDetails::where('variation_id', $variationId)
+            // Lock the VLD row so concurrent checkouts serialize; quantity comes from sellable lots.
+            VariationLocationDetails::where('variation_id', $variationId)
                 ->where('product_id', $need['product_id'])
                 ->where('location_id', $locationId)
                 ->lockForUpdate()
-                ->value('qty_available');
-            if ((float) $available < $need['quantity']) {
+                ->first();
+
+            $available = $this->stockLedgerGuard->clampedSellable($businessId, $locationId, $variationId);
+            if ($available < $need['quantity']) {
                 throw ValidationException::withMessages([
                     'items' => ['Some items just went out of stock. Please review your cart.'],
                 ]);

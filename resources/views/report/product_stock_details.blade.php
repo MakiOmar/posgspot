@@ -164,7 +164,7 @@
                                         {{$row->stock}}
                                     </td>
                                     <td>
-                                        <a href="{{action([\App\Http\Controllers\ReportController::class, 'adjustProductStock'])}}?location_id={{$location->id}}&variation_id={{$row->variation_id}}&stock={{$row->total_stock_calculated}}" class="btn btn-primary">Fix</a>
+                                        <a href="{{action([\App\Http\Controllers\StockLedgerGapsController::class, 'index'], ['location_id' => $location->id, 'variation_id' => $row->variation_id])}}" class="btn btn-primary">@lang('report.stock_ledger_gaps')</a>
                                     </td>
                                 </tr>
                             @endforeach

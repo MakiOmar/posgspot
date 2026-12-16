@@ -518,10 +518,7 @@ class StockTransferController extends Controller
                     }
                 }
 
-                //Adjust stock over selling if found
-                $this->productUtil->adjustStockOverSelling($purchase_transfer);
-
-                //Map sell lines with purchase lines
+                // Map source lots only — do not run dest adjustStockOverSelling on transfer receipt.
                 $business = ['id' => $business_id,
                     'accounting_method' => $request->session()->get('business.accounting_method'),
                     'location_id' => $sell_transfer->location_id,
@@ -677,21 +674,20 @@ class StockTransferController extends Controller
                 }
 
                 foreach ($sell_lines as $sell_line) {
-                    $purchase_sell_line = TransactionSellLinesPurchaseLines::where('sell_line_id', $sell_line->id)->first();
-
-                    if (! empty($purchase_sell_line)) {
-                        //Decrease quntity sold from purchase line
+                    $mappings = TransactionSellLinesPurchaseLines::where('sell_line_id', $sell_line->id)->get();
+                    $restored = 0.0;
+                    foreach ($mappings as $purchase_sell_line) {
                         PurchaseLine::where('id', $purchase_sell_line->purchase_line_id)
-                                ->decrement('quantity_sold', $sell_line->quantity);
-
+                            ->decrement('quantity_sold', $purchase_sell_line->quantity);
                         $deleted_sell_purchase_ids[] = $purchase_sell_line->id;
-
-                        //variation details
+                        $restored += (float) $purchase_sell_line->quantity;
+                    }
+                    if ($restored > 0) {
                         if (isset($products[$sell_line->variation_id])) {
-                            $products[$sell_line->variation_id]['quantity'] += $sell_line->quantity;
+                            $products[$sell_line->variation_id]['quantity'] += $restored;
                             $products[$sell_line->variation_id]['product_id'] = $sell_line->product_id;
                         } else {
-                            $products[$sell_line->variation_id]['quantity'] = $sell_line->quantity;
+                            $products[$sell_line->variation_id]['quantity'] = $restored;
                             $products[$sell_line->variation_id]['product_id'] = $sell_line->product_id;
                         }
                     }
@@ -1070,9 +1066,9 @@ class StockTransferController extends Controller
                 $purchase_transfer->purchase_lines()->saveMany($purchase_lines);
             }
 
-            //Decrease product stock from sell location
-            //And increase product stock at purchase location
-            if ($status == 'completed') {
+            // Decrease source / increase dest only when newly completing (already-final must not re-apply).
+            $wasAlreadyFinal = $sell_transfer_before->status === 'final';
+            if ($status == 'completed' && ! $wasAlreadyFinal) {
                 foreach ($products as $product) {
                     if ($product['enable_stock']) {
                         $decrease_qty = $this->productUtil
@@ -1100,10 +1096,6 @@ class StockTransferController extends Controller
                     }
                 }
 
-                //Adjust stock over selling if found
-                $this->productUtil->adjustStockOverSelling($purchase_transfer);
-
-                //Map sell lines with purchase lines
                 $business = ['id' => $business_id,
                     'accounting_method' => $request->session()->get('business.accounting_method'),
                     'location_id' => $sell_transfer->location_id,
@@ -1161,7 +1153,15 @@ class StockTransferController extends Controller
             $status = $request->input('status');
 
             DB::beginTransaction();
-            if ($status == 'completed' && $sell_transfer->status != 'completed') {
+            // Completed transfers are stored as sell_transfer.status=final (not "completed").
+            $alreadyDone = in_array($sell_transfer->status, ['final', 'completed'], true)
+                || ($purchase_transfer && in_array($purchase_transfer->status, ['received'], true));
+
+            if ($status == 'completed' && ! $alreadyDone) {
+                // Destination lots must be received before dest VLD increases (sellable pool).
+                $purchase_transfer->status = 'received';
+                $purchase_transfer->save();
+
                 foreach ($sell_transfer->sell_lines as $sell_line) {
                     if ($sell_line->product->enable_stock) {
                         $this->productUtil->decreaseProductQuantity(
@@ -1183,20 +1183,22 @@ class StockTransferController extends Controller
                     }
                 }
 
-                //Adjust stock over selling if found
-                $this->productUtil->adjustStockOverSelling($purchase_transfer);
-
-                //Map sell lines with purchase lines
                 $business = ['id' => $business_id,
                     'accounting_method' => $request->session()->get('business.accounting_method'),
                     'location_id' => $sell_transfer->location_id,
                 ];
                 $this->transactionUtil->mapPurchaseSell($business, $sell_transfer->sell_lines, 'purchase');
+            } elseif ($status != 'completed' && $purchase_transfer) {
+                $purchase_transfer->status = $status;
+                $purchase_transfer->save();
             }
-            $purchase_transfer->status = $status == 'completed' ? 'received' : $status;
-            $purchase_transfer->save();
+
             $sell_transfer->status = $status == 'completed' ? 'final' : $status;
             $sell_transfer->save();
+            if ($status == 'completed' && $purchase_transfer && $purchase_transfer->status !== 'received') {
+                $purchase_transfer->status = 'received';
+                $purchase_transfer->save();
+            }
 
             DB::commit();
 

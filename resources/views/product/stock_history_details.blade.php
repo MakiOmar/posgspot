@@ -74,9 +74,28 @@
 					<span class="display_currency" data-is_quantity="true">{{$stock_details['current_stock']}}</span> {{$stock_details['unit']}}
 				</td>
 			</tr>
+			@if(!empty($stock_details['stock_mismatch']))
+			<tr>
+				<th>@lang('lang_v1.stock_history_calculated')</th>
+				<td>
+					<span class="display_currency" data-is_quantity="true">{{$stock_details['history_stock']}}</span> {{$stock_details['unit']}}
+				</td>
+			</tr>
+			@endif
 		</table>
 	</div>
 </div>
+@if(!empty($stock_details['stock_mismatch']))
+<div class="row">
+	<div class="col-md-12">
+		<div class="alert alert-warning">
+			<strong>@lang('report.stock_ledger_gap_detected')</strong>
+			@lang('report.stock_ledger_gap_history_hint')
+			<a href="{{ $stock_details['gaps_url'] }}">@lang('report.stock_ledger_gaps')</a>
+		</div>
+	</div>
+</div>
+@endif
 <div class="row">
 	<div class="col-md-12">
 		<hr>

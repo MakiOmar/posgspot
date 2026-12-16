@@ -2803,12 +2803,26 @@ class ReportController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
+        // History-derived Fix is retired — align screen stock to clamped sellable lots only.
         if (! empty(request()->input('variation_id'))
-            && ! empty(request()->input('location_id'))
-            && request()->has('stock')) {
-            $business_id = request()->session()->get('user.business_id');
+            && ! empty(request()->input('location_id'))) {
+            $business_id = (int) request()->session()->get('user.business_id');
+            $locationId = (int) request()->input('location_id');
+            $variationId = (int) request()->input('variation_id');
 
-            $this->productUtil->fixVariationStockMisMatch($business_id, request()->input('variation_id'), request()->input('location_id'), request()->input('stock'));
+            try {
+                app(\App\Services\Stock\StockLedgerGuard::class)->alignScreenStockToSellable(
+                    $business_id,
+                    $locationId,
+                    $variationId,
+                    'ReportController::adjustProductStock'
+                );
+            } catch (\Throwable $e) {
+                return redirect()->back()->with(['status' => [
+                    'success' => 0,
+                    'msg' => $e->getMessage(),
+                ]]);
+            }
         }
 
         return redirect()->back()->with(['status' => [

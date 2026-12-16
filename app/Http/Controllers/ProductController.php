@@ -29,7 +29,6 @@ use Yajra\DataTables\Facades\DataTables;
 use App\Events\ProductsCreatedOrModified;
 use App\TransactionSellLine;
 use App\Services\ProductDeletionGuard;
-use App\Services\Stock\StockLedgerAuditor;
 use App\Services\Storefront\StorefrontMediaLibraryService;
 
 class ProductController extends Controller
@@ -2355,38 +2354,18 @@ class ProductController extends Controller
 
         if (request()->ajax()) {
 
-            //for ajax call $id is variation id else it is product id
+            // for ajax call $id is variation id else it is product id — read-only (no VLD writes)
             $stock_details = $this->productUtil->getVariationStockDetails($business_id, $id, request()->input('location_id'));
             $stock_history = $this->productUtil->getVariationStockHistory($business_id, $id, request()->input('location_id'));
 
-            //if mismach found update stock in variation location details
-            if (isset($stock_history[0]) && (float) $stock_details['current_stock'] != (float) $stock_history[0]['stock']) {
-                $locationId = (int) request()->input('location_id');
-                $variationId = (int) $id;
-                $auditor = app(StockLedgerAuditor::class);
-                $before = $auditor->enabled() ? $auditor->snapshot($locationId, $variationId) : null;
-
-                VariationLocationDetails::where('variation_id',
-                                            $id)
-                                    ->where('location_id', $locationId)
-                                    ->update(['qty_available' => $stock_history[0]['stock']]);
-                $stock_details['current_stock'] = $stock_history[0]['stock'];
-
-                if ($before !== null) {
-                    $after = $auditor->snapshot($locationId, $variationId);
-                    if ($after !== null) {
-                        $auditor->recordSilentVldRewrite(
-                            $after,
-                            $before,
-                            'ProductController::productStockHistory',
-                            [
-                                'history_stock' => (float) $stock_history[0]['stock'],
-                                'previous_vld' => (float) $before['vld'],
-                            ]
-                        );
-                    }
-                }
-            }
+            $stock_mismatch = isset($stock_history[0])
+                && abs((float) $stock_details['current_stock'] - (float) $stock_history[0]['stock']) > 0.00005;
+            $stock_details['history_stock'] = isset($stock_history[0]) ? (float) $stock_history[0]['stock'] : null;
+            $stock_details['stock_mismatch'] = $stock_mismatch;
+            $stock_details['gaps_url'] = action([\App\Http\Controllers\StockLedgerGapsController::class, 'index'], [
+                'location_id' => request()->input('location_id'),
+                'variation_id' => $id,
+            ]);
 
             return view('product.stock_history_details')
                 ->with(compact('stock_details', 'stock_history'));

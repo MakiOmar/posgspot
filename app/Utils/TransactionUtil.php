@@ -584,7 +584,7 @@ class TransactionUtil extends Util
 
         $old_qty = $sell_line->quantity;
         $edit_ids[] = $product['transaction_sell_lines_id'];
-        //Adjust quanity
+        // Adjust quantity via audited ProductUtil helpers (not raw VLD increment).
         if ($status_before != 'draft') {
             $new_qty = $this->num_uf($product['quantity']) * $multiplier;
             $difference = $sell_line->quantity - $new_qty;
@@ -719,16 +719,15 @@ class TransactionUtil extends Util
      */
     private function adjustQuantity($location_id, $product_id, $variation_id, $increment_qty)
     {
-        if ($increment_qty != 0) {
-            $enable_stock = Product::find($product_id)->enable_stock;
+        if ($increment_qty == 0) {
+            return;
+        }
 
-            if ($enable_stock == 1) {
-                //Adjust Quantity in variations location table
-                VariationLocationDetails::where('variation_id', $variation_id)
-                ->where('product_id', $product_id)
-                ->where('location_id', $location_id)
-                ->increment('qty_available', $increment_qty);
-            }
+        $productUtil = new ProductUtil();
+        if ($increment_qty > 0) {
+            $productUtil->updateProductQuantity($location_id, $product_id, $variation_id, $increment_qty, 0, null, false);
+        } else {
+            $productUtil->decreaseProductQuantity($product_id, $variation_id, $location_id, abs($increment_qty));
         }
     }
 
@@ -3693,24 +3692,28 @@ class TransactionUtil extends Util
                                 ->orderBy('id', 'desc')
                                 ->get();
 
+        $remaining = (float) $decrement_qty;
         foreach ($sell_purchase_line as $row) {
-            if ($row->quantity > $decrement_qty) {
-                PurchaseLine::where('id', $row->purchase_line_id)
-                    ->decrement('quantity_sold', $decrement_qty);
+            if ($remaining <= 0) {
+                break;
+            }
+            // Never decrement a purchase line by more than this mapping row holds.
+            $take = min((float) $row->quantity, $remaining);
+            if ($take <= 0) {
+                continue;
+            }
 
-                $row->quantity = $row->quantity - $decrement_qty;
+            PurchaseLine::where('id', $row->purchase_line_id)
+                ->decrement('quantity_sold', $take);
+
+            if ((float) $row->quantity > $take + 0.00005) {
+                $row->quantity = (float) $row->quantity - $take;
                 $row->save();
-                $decrement_qty = 0;
             } else {
-                PurchaseLine::where('id', $row->purchase_line_id)
-                    ->decrement('quantity_sold', $decrement_qty);
                 $row->delete();
             }
 
-            $decrement_qty = $decrement_qty - $row->quantity;
-            if ($decrement_qty <= 0) {
-                break;
-            }
+            $remaining -= $take;
         }
     }
 

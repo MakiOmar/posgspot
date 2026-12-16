@@ -130,6 +130,7 @@ class StockAuditReport extends Command
             ->limit($limit)
             ->get();
 
+        // Clamped sellable (GREATEST per line) — same pool as mapPurchaseSell / StockLedgerGuard.
         $stats = DB::selectOne("
             SELECT
               COUNT(*) AS gap_rows,
@@ -141,14 +142,14 @@ class StockAuditReport extends Command
             JOIN products p ON p.id = vld.product_id AND p.enable_stock = 1
             LEFT JOIN (
               SELECT pl.variation_id, t.location_id,
-                SUM(pl.quantity - pl.quantity_sold - pl.quantity_adjusted - pl.quantity_returned - COALESCE(pl.mfg_quantity_used,0)) AS rem
+                SUM(GREATEST(pl.quantity - pl.quantity_sold - pl.quantity_adjusted - pl.quantity_returned - COALESCE(pl.mfg_quantity_used,0), 0)) AS rem
               FROM purchase_lines pl
               JOIN transactions t ON t.id = pl.transaction_id
               WHERE t.status = 'received'
                 AND t.type IN ('purchase','purchase_transfer','opening_stock','production_purchase')
               GROUP BY pl.variation_id, t.location_id
             ) pl ON pl.variation_id = vld.variation_id AND pl.location_id = vld.location_id
-            WHERE vld.qty_available <> COALESCE(pl.rem, 0)
+            WHERE ABS(vld.qty_available - COALESCE(pl.rem, 0)) > 0.00005
         ");
 
         $this->info(sprintf(
@@ -186,7 +187,7 @@ class StockAuditReport extends Command
             ->join('business_locations as bl', 'bl.id', '=', 'vld.location_id')
             ->leftJoin(DB::raw('(
               SELECT pl.variation_id, t.location_id,
-                SUM(pl.quantity - pl.quantity_sold - pl.quantity_adjusted - pl.quantity_returned - COALESCE(pl.mfg_quantity_used,0)) AS rem
+                SUM(GREATEST(pl.quantity - pl.quantity_sold - pl.quantity_adjusted - pl.quantity_returned - COALESCE(pl.mfg_quantity_used,0), 0)) AS rem
               FROM purchase_lines pl
               JOIN transactions t ON t.id = pl.transaction_id
               WHERE t.status = \'received\'
@@ -196,7 +197,7 @@ class StockAuditReport extends Command
                 $join->on('pl.variation_id', '=', 'vld.variation_id')
                     ->on('pl.location_id', '=', 'vld.location_id');
             })
-            ->whereRaw('vld.qty_available <> COALESCE(pl.rem, 0)')
+            ->whereRaw('ABS(vld.qty_available - COALESCE(pl.rem, 0)) > 0.00005')
             ->select([
                 'p.id as product_id',
                 'p.sku',
