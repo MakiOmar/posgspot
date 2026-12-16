@@ -224,7 +224,8 @@ class StockLedgerGuard
         int $businessId,
         int $locationId,
         int $variationId,
-        string $source = 'StockLedgerGuard::alignScreenStockToSellable'
+        string $source = 'StockLedgerGuard::alignScreenStockToSellable',
+        ?int $userId = null
     ): array {
         $before = $this->snapshot($businessId, $locationId, $variationId);
         if ($before === null) {
@@ -233,8 +234,9 @@ class StockLedgerGuard
 
         $variation = Variation::query()->findOrFail($variationId);
         $target = $before['sellable'];
+        $actorId = $userId ?? (Auth::id() ? (int) Auth::id() : null);
 
-        DB::transaction(function () use ($before, $variation, $locationId, $variationId, $target, $source) {
+        DB::transaction(function () use ($before, $variation, $locationId, $variationId, $target, $source, $actorId) {
             $row = VariationLocationDetails::query()
                 ->where('variation_id', $variationId)
                 ->where('location_id', $locationId)
@@ -277,7 +279,7 @@ class StockLedgerGuard
                     'gap_before' => $before['gap'],
                     'gap_after' => $after['gap'],
                     'request_id' => $this->auditor->requestId(),
-                    'user_id' => Auth::id() ? (int) Auth::id() : null,
+                    'user_id' => $actorId,
                     'route' => null,
                     'ip' => null,
                     'context' => ['action' => 'align_screen_to_sellable'],

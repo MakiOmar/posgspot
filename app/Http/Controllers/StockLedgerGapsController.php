@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\BusinessLocation;
+use App\Jobs\AlignStockLedgerGapJob;
 use App\Services\Stock\StockLedgerGuard;
 use App\StockLedgerAuditEvent;
 use Illuminate\Http\Request;
@@ -31,6 +32,8 @@ class StockLedgerGapsController extends Controller
         $businessLocations = BusinessLocation::forDropdown($businessId);
 
         $gaps = $this->gapRows($businessId, $locationId, $variationId, $sku);
+        $alignableCount = collect($gaps)->where('gap_class', '!=', 'poisoned_lots')->count();
+        $poisonedCount = collect($gaps)->where('gap_class', 'poisoned_lots')->count();
 
         return view('report.stock_ledger_gaps')->with([
             'gaps' => $gaps,
@@ -38,6 +41,8 @@ class StockLedgerGapsController extends Controller
             'location_id' => $locationId,
             'variation_id' => $variationId,
             'sku' => $sku,
+            'alignable_count' => $alignableCount,
+            'poisoned_count' => $poisonedCount,
         ]);
     }
 
@@ -92,6 +97,63 @@ class StockLedgerGapsController extends Controller
         return redirect()->back()->with(['status' => [
             'success' => 1,
             'msg' => __('report.stock_ledger_aligned'),
+        ]]);
+    }
+
+    /**
+     * Queue align for every alignable gap matching current filters (skips poisoned lots).
+     */
+    public function bulkAlign(Request $request)
+    {
+        if (! auth()->user()->can('stock_report.view')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $request->validate([
+            'confirm' => 'accepted',
+        ]);
+
+        $businessId = (int) $request->session()->get('user.business_id');
+        $locationId = $request->filled('location_id') ? (int) $request->input('location_id') : null;
+        $variationId = $request->filled('variation_id') ? (int) $request->input('variation_id') : null;
+        $sku = trim((string) $request->input('sku', ''));
+        $userId = auth()->id() ? (int) auth()->id() : null;
+
+        $gaps = $this->gapRows($businessId, $locationId, $variationId, $sku);
+        $queued = 0;
+        $skippedPoisoned = 0;
+
+        foreach ($gaps as $row) {
+            if ($row->gap_class === 'poisoned_lots') {
+                $skippedPoisoned++;
+                continue;
+            }
+
+            AlignStockLedgerGapJob::dispatch(
+                $businessId,
+                (int) $row->location_id,
+                (int) $row->variation_id,
+                $userId,
+                'StockLedgerGapsController::bulkAlign'
+            );
+            $queued++;
+        }
+
+        if ($queued === 0) {
+            return redirect()->back()->with(['status' => [
+                'success' => 0,
+                'msg' => $skippedPoisoned > 0
+                    ? __('report.stock_ledger_bulk_none_alignable', ['poisoned' => $skippedPoisoned])
+                    : __('report.stock_ledger_no_gaps'),
+            ]]);
+        }
+
+        return redirect()->back()->with(['status' => [
+            'success' => 1,
+            'msg' => __('report.stock_ledger_bulk_queued', [
+                'queued' => $queued,
+                'poisoned' => $skippedPoisoned,
+            ]),
         ]]);
     }
 

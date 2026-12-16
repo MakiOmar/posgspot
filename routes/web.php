@@ -372,6 +372,7 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/reports/stock-report', [ReportController::class, 'getStockReport']);
     Route::get('/reports/stock-ledger-gaps', [StockLedgerGapsController::class, 'index']);
     Route::post('/reports/stock-ledger-gaps/align', [StockLedgerGapsController::class, 'align']);
+    Route::post('/reports/stock-ledger-gaps/bulk-align', [StockLedgerGapsController::class, 'bulkAlign']);
     Route::get('/reports/stock-details', [ReportController::class, 'getStockDetails']);
     Route::get('/reports/tax-report', [ReportController::class, 'getTaxReport']);
     Route::get('/reports/tax-details', [ReportController::class, 'getTaxDetails']);

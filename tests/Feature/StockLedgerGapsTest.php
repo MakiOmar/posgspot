@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\BusinessLocation;
+use App\Jobs\AlignStockLedgerGapJob;
 use App\Product;
 use App\PurchaseLine;
 use App\Services\Stock\StockLedgerAuditor;
@@ -17,6 +18,7 @@ use App\Utils\TransactionUtil;
 use App\Variation;
 use App\VariationLocationDetails;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class StockLedgerGapsTest extends TestCase
@@ -70,6 +72,53 @@ class StockLedgerGapsTest extends TestCase
             ->get('/reports/stock-ledger-gaps')
             ->assertOk()
             ->assertSee(__('report.stock_ledger_gaps'), false);
+    }
+
+    public function test_bulk_align_queues_jobs_for_alignable_gaps(): void
+    {
+        Queue::fake();
+
+        [$product, $variation, $locationId] = $this->stockProduct();
+        $guard = app(StockLedgerGuard::class);
+        $sellable = $guard->clampedSellable(self::BUSINESS_ID, $locationId, $variation->id);
+        $this->ensureVld($product, $variation, $locationId, $sellable + 4);
+
+        $user = $this->adminUser();
+        $this->actingAs($user)
+            ->post('/reports/stock-ledger-gaps/bulk-align', [
+                'confirm' => '1',
+                'variation_id' => $variation->id,
+                'location_id' => $locationId,
+            ])
+            ->assertRedirect();
+
+        Queue::assertPushed(AlignStockLedgerGapJob::class, function (AlignStockLedgerGapJob $job) use ($variation, $locationId) {
+            return $job->variationId === (int) $variation->id
+                && $job->locationId === $locationId
+                && $job->businessId === self::BUSINESS_ID
+                && $job->source === 'StockLedgerGapsController::bulkAlign';
+        });
+    }
+
+    public function test_align_job_sets_vld_when_handled(): void
+    {
+        [$product, $variation, $locationId] = $this->stockProduct();
+        $guard = app(StockLedgerGuard::class);
+        $sellable = $guard->clampedSellable(self::BUSINESS_ID, $locationId, $variation->id);
+        $this->ensureVld($product, $variation, $locationId, $sellable + 3);
+
+        (new AlignStockLedgerGapJob(
+            self::BUSINESS_ID,
+            $locationId,
+            (int) $variation->id,
+            1,
+            'test_job'
+        ))->handle($guard);
+
+        $vld = (float) VariationLocationDetails::where('variation_id', $variation->id)
+            ->where('location_id', $locationId)
+            ->value('qty_available');
+        $this->assertEqualsWithDelta($sellable, $vld, 0.0001);
     }
 
     public function test_stock_history_does_not_write_vld(): void

@@ -67,6 +67,38 @@
     <div class="row">
         <div class="col-md-12">
             @component('components.widget', ['class' => 'box-solid'])
+                @if(($alignable_count ?? 0) > 0)
+                    <div class="clearfix" style="margin-bottom:12px;">
+                        {!! Form::open([
+                            'url' => action([\App\Http\Controllers\StockLedgerGapsController::class, 'bulkAlign']),
+                            'method' => 'post',
+                            'style' => 'display:inline',
+                        ]) !!}
+                            @csrf
+                            <input type="hidden" name="confirm" value="1">
+                            @if(!empty($location_id))
+                                <input type="hidden" name="location_id" value="{{ $location_id }}">
+                            @endif
+                            @if(!empty($variation_id))
+                                <input type="hidden" name="variation_id" value="{{ $variation_id }}">
+                            @endif
+                            @if($sku !== '')
+                                <input type="hidden" name="sku" value="{{ $sku }}">
+                            @endif
+                            <button type="submit" class="tw-dw-btn tw-dw-btn-primary tw-text-white"
+                                onclick="return confirm(@json(__('report.stock_ledger_bulk_confirm', ['count' => $alignable_count])))">
+                                @lang('report.stock_ledger_bulk_align')
+                                ({{ $alignable_count }})
+                            </button>
+                        {!! Form::close() !!}
+                        <span class="text-muted" style="margin-inline-start:8px;">
+                            @lang('report.stock_ledger_bulk_help')
+                            @if(($poisoned_count ?? 0) > 0)
+                                — @lang('report.stock_ledger_bulk_skips_poisoned', ['count' => $poisoned_count])
+                            @endif
+                        </span>
+                    </div>
+                @endif
                 <div class="table-responsive">
                     <table class="table table-bordered table-striped" id="stock_ledger_gaps_table">
                         <thead>
