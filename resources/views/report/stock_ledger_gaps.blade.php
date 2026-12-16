@@ -48,6 +48,24 @@
 
     <div class="row">
         <div class="col-md-12">
+            @component('components.widget', ['class' => 'box-solid', 'title' => __('report.gap_class_legend_title')])
+                <p class="text-muted" style="margin-bottom:10px;">{{ __('report.gap_class_legend_intro') }}</p>
+                <dl class="dl-horizontal" style="margin-bottom:0;">
+                    <dt><span class="label label-warning">@lang('report.gap_class_phantom')</span></dt>
+                    <dd>@lang('report.gap_class_phantom_help')</dd>
+                    <dt><span class="label label-info">@lang('report.gap_class_screen_high')</span></dt>
+                    <dd>@lang('report.gap_class_screen_high_help')</dd>
+                    <dt><span class="label label-info">@lang('report.gap_class_screen_low')</span></dt>
+                    <dd>@lang('report.gap_class_screen_low_help')</dd>
+                    <dt><span class="label label-danger">@lang('report.gap_class_poisoned_lots')</span></dt>
+                    <dd>@lang('report.gap_class_poisoned_lots_help')</dd>
+                </dl>
+            @endcomponent
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-12">
             @component('components.widget', ['class' => 'box-solid'])
                 <div class="table-responsive">
                     <table class="table table-bordered table-striped" id="stock_ledger_gaps_table">
