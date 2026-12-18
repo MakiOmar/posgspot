@@ -241,7 +241,16 @@ $jobsheet_settings['contact_custom_fields'] : [];
                                 </b>
                             </td>
                             <td>
-                                {{ $job_sheet->currentLocation->name ?? $job_sheet->businessLocation?->name }}
+                                {{ $current_place['name'] ?? ($job_sheet->currentLocation->name ?? $job_sheet->businessLocation?->name) }}
+                                @if(($current_place['type'] ?? null) === 'external')
+                                    <span class="label label-warning no-print">@lang('repair::lang.external')</span>
+                                @endif
+                                @if(!empty($job_sheet->openTransfer))
+                                    <br>
+                                    <span class="label label-warning no-print">
+                                        @lang('repair::lang.in_transit_to', ['place' => $job_sheet->openTransfer->toPlaceName()])
+                                    </span>
+                                @endif
                             </td>
                         </tr>
                         <tr>
@@ -470,6 +479,14 @@ $jobsheet_settings['contact_custom_fields'] : [];
             </div>
         </div>
     </div>
+    <div class="row no-print">
+        <div class="col-md-6">
+            @include('repair::job_sheet.partials.transfers_box')
+        </div>
+        <div class="col-md-6">
+            @include('repair::job_sheet.partials.comments_box')
+        </div>
+    </div>
     <div class="row">
         @if($job_sheet->media->count() > 0)
         <div class="col-md-6">
@@ -534,6 +551,80 @@ $jobsheet_settings['contact_custom_fields'] : [];
                         success: function(result) {
                             if (result.success == true) {
                                 this_btn.closest('tr').remove();
+                                toastr.success(result.msg);
+                            } else {
+                                toastr.error(result.msg);
+                            }
+                        }
+                    });
+                }
+            });
+        });
+
+        function openTransferModal(url) {
+            $.ajax({
+                method: 'GET',
+                url: url,
+                dataType: 'html',
+                success: function(result) {
+                    $('#device_transfer_modal').html(result).modal('show');
+                },
+                error: function(xhr) {
+                    var msg = (xhr.responseJSON && xhr.responseJSON.msg) ? xhr.responseJSON.msg : LANG.something_went_wrong;
+                    toastr.error(msg);
+                }
+            });
+        }
+
+        $(document).on('click', '#btn_start_device_transfer', function() {
+            openTransferModal($(this).data('href'));
+        });
+        $(document).on('click', '.btn_confirm_transfer_receive', function() {
+            openTransferModal($(this).data('href'));
+        });
+
+        $(document).on('submit', '#job_sheet_comment_form', function(e) {
+            e.preventDefault();
+            var $form = $(this);
+            $.ajax({
+                method: 'POST',
+                url: $form.attr('action'),
+                dataType: 'json',
+                data: $form.serialize(),
+                success: function(result) {
+                    if (result.success) {
+                        $('#job_sheet_comments_empty').remove();
+                        $('#job_sheet_comments_list').append(result.html);
+                        $('#job_sheet_comment_body').val('');
+                        toastr.success(result.msg);
+                    } else {
+                        toastr.error(result.msg);
+                    }
+                },
+                error: function() {
+                    toastr.error(LANG.something_went_wrong);
+                }
+            });
+        });
+
+        $(document).on('click', '.delete_job_sheet_comment', function(e) {
+            e.preventDefault();
+            var url = $(this).data('href');
+            var $row = $(this).closest('.job-sheet-comment');
+            swal({
+                title: LANG.sure,
+                icon: "warning",
+                buttons: true,
+                dangerMode: true,
+            }).then((confirmed) => {
+                if (confirmed) {
+                    $.ajax({
+                        method: 'DELETE',
+                        url: url,
+                        dataType: 'json',
+                        success: function(result) {
+                            if (result.success) {
+                                $row.remove();
                                 toastr.success(result.msg);
                             } else {
                                 toastr.error(result.msg);

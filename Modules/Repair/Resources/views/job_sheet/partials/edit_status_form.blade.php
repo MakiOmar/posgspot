@@ -6,22 +6,23 @@
 		</div>
 	</div>
 </div>
-@if(!empty($business_locations))
+@php
+	$status_current_place = $job_sheet->effectiveCurrentPlace();
+@endphp
 <div class="row">
 	<div class="col-md-12">
 		<div class="form-group">
-			{!! Form::label('current_location_id', __('repair::lang.device_current_location') . ':') !!}
-			@show_tooltip(__('repair::lang.device_current_location_help'))
-			{!! Form::select(
-				'current_location_id',
-				$business_locations,
-				$status_update_data['current_location_id'] ?? $job_sheet->effectiveCurrentLocationId(),
-				['class' => 'form-control select2', 'style' => 'width:100%', 'placeholder' => __('messages.please_select'), 'id' => 'current_location_id']
-			); !!}
+			<label>@lang('repair::lang.device_current_location')</label>
+			<p class="form-control-static">
+				{{ $status_current_place['name'] }}
+				@if($status_current_place['type'] === 'external')
+					<span class="label label-warning">@lang('repair::lang.external')</span>
+				@endif
+			</p>
+			<p class="help-block">@lang('repair::lang.move_via_transfer_help')</p>
 		</div>
 	</div>
 </div>
-@endif
 <div class="row">
 	<div class="col-md-12">
 		<div class="form-group">

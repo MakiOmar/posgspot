@@ -41,6 +41,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="#repair_external_locations_tab" data-toggle="tab" aria-expanded="true">
+                            <i class="fas fa-map-marker-alt"></i>
+                            @lang('repair::lang.external_locations')
+                            @show_tooltip(__('repair::lang.external_locations_tooltip'))
+                        </a>
+                    </li>
+                    <li>
                         <a href="#repair_settings_tab" data-toggle="tab" aria-expanded="true">
                             <i class="fa fas fa-cogs"></i>
                             @lang('repair::lang.repair_settings')
@@ -78,6 +85,9 @@
                             </div>
                         </div>
                         @includeIf('repair::device_model.index')
+                    </div>
+                    <div class="tab-pane" id="repair_external_locations_tab">
+                        @includeIf('repair::external_location.index')
                     </div>
                     <div class="tab-pane" id="repair_settings_tab"> 
                         @includeIf('repair::settings.partials.repair_settings_tab')
@@ -312,6 +322,100 @@
                             if (result.success) {
                                 toastr.success(result.msg);
                                 model_datatable.ajax.reload();
+                            } else {
+                                toastr.error(result.msg);
+                            }
+                        }
+                    });
+                }
+            });
+        });
+
+        // External locations (device transfer destinations)
+        var external_location_datatable = $("#external_location_table").DataTable({
+            processing: true,
+            serverSide: true,
+            fixedHeader: false,
+            ajax: "/repair/external-locations",
+            columnDefs: [
+                {
+                    targets: [0, 3, 4],
+                    orderable: false,
+                    searchable: false,
+                },
+            ],
+            aaSorting: [[1, 'asc']],
+            columns: [
+                { data: 'action', name: 'action' },
+                { data: 'name', name: 'name' },
+                { data: 'city', name: 'city' },
+                { data: 'contact', name: 'contact' },
+                { data: 'is_active', name: 'is_active' },
+            ]
+        });
+
+        $(document).on('click', '#add_external_location', function () {
+            var url = $(this).data('href');
+            $.ajax({
+                method: 'GET',
+                url: url,
+                dataType: 'html',
+                success: function(result) {
+                    $('#external_location_modal').html(result).modal('show');
+                }
+            });
+        });
+
+        $(document).on('click', '.edit_external_location', function () {
+            var url = $(this).data('href');
+            $.ajax({
+                method: 'GET',
+                url: url,
+                dataType: 'html',
+                success: function(result) {
+                    $('#external_location_modal').html(result).modal('show');
+                }
+            });
+        });
+
+        $(document).on('submit', 'form#external_location_form', function(e){
+            e.preventDefault();
+            var $form = $(this);
+            $.ajax({
+                method: $form.attr('method'),
+                dataType: "json",
+                url: $form.attr('action'),
+                data: $form.serialize(),
+                success: function(result){
+                    if (result.success) {
+                        $('#external_location_modal').modal("hide");
+                        toastr.success(result.msg);
+                        external_location_datatable.ajax.reload();
+                    } else {
+                        toastr.error(result.msg);
+                    }
+                }
+            });
+        });
+
+        $(document).on('click', '.delete_external_location', function(e) {
+            e.preventDefault();
+            var url = $(this).data('href');
+            swal({
+                title: LANG.sure,
+                icon: "warning",
+                buttons: true,
+                dangerMode: true,
+            }).then((confirmed) => {
+                if (confirmed) {
+                    $.ajax({
+                        method: 'DELETE',
+                        url: url,
+                        dataType: 'json',
+                        success: function(result) {
+                            if (result.success) {
+                                toastr.success(result.msg);
+                                external_location_datatable.ajax.reload();
                             } else {
                                 toastr.error(result.msg);
                             }

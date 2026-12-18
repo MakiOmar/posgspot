@@ -70,17 +70,19 @@
                 <div class="row">
                     <div class="col-md-6">
                         <div class="form-group">
-                            {!! Form::label('current_location_id', __('repair::lang.device_current_location') . ':*') !!}
-                            @show_tooltip(__('repair::lang.device_current_location_help'))
-                            {!! Form::select(
-                                'current_location_id',
-                                $business_locations,
-                                $job_sheet->effectiveCurrentLocationId(),
-                                ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required', 'style' => 'width: 100%;']
-                            ); !!}
+                            <label>@lang('repair::lang.device_current_location')</label>
+                            @php $edit_current_place = $job_sheet->effectiveCurrentPlace(); @endphp
+                            <p class="form-control-static">
+                                {{ $edit_current_place['name'] }}
+                                @if($edit_current_place['type'] === 'external')
+                                    <span class="label label-warning">@lang('repair::lang.external')</span>
+                                @endif
+                            </p>
                             <p class="help-block">
                                 @lang('repair::lang.received_at_location'):
                                 {{ $job_sheet->businessLocation->name ?? '-' }}
+                                <br>
+                                @lang('repair::lang.move_via_transfer_help')
                             </p>
                         </div>
                     </div>

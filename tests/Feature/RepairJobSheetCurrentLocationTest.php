@@ -101,7 +101,7 @@ class RepairJobSheetCurrentLocationTest extends TestCase
         $this->assertSame((int) $location->id, $jobSheet->effectiveCurrentLocationId());
     }
 
-    public function test_pos_after_sale_saved_updates_job_sheet_current_location(): void
+    public function test_pos_after_sale_saved_does_not_move_device_location(): void
     {
         [$location, $secondLocation, $contact, $status] = $this->fixtures();
         if (! $secondLocation) {
@@ -142,7 +142,8 @@ class RepairJobSheetCurrentLocationTest extends TestCase
         ]);
 
         $jobSheet->refresh();
-        $this->assertSame((int) $secondLocation->id, (int) $jobSheet->current_location_id);
+        // Location moves only via confirm-receive transfers — POS must not relocate the device.
+        $this->assertSame((int) $location->id, (int) $jobSheet->current_location_id);
         $this->assertSame((int) $location->id, (int) $jobSheet->location_id);
     }
 
