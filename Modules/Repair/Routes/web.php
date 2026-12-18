@@ -21,6 +21,7 @@ Route::middleware('web', 'authh', 'auth', 'SetSessionData', 'language', 'timezon
     Route::get('get-device-models', [Modules\Repair\Http\Controllers\DeviceModelController::class, 'getDeviceModels']);
     Route::get('models-repair-checklist', [Modules\Repair\Http\Controllers\DeviceModelController::class, 'getRepairChecklists']);
     Route::resource('device-models', \Modules\Repair\Http\Controllers\DeviceModelController::class)->except(['show']);
+    Route::resource('external-locations', \Modules\Repair\Http\Controllers\ExternalLocationController::class)->except(['show']);
     Route::resource('dashboard', \Modules\Repair\Http\Controllers\DashboardController::class);
 
     Route::post('job-sheet-post-upload-docs', [Modules\Repair\Http\Controllers\JobSheetController::class, 'postUploadDocs']);
@@ -32,6 +33,16 @@ Route::middleware('web', 'authh', 'auth', 'SetSessionData', 'language', 'timezon
     Route::get('job-sheet/add-parts/{id}', [Modules\Repair\Http\Controllers\JobSheetController::class, 'addParts']);
     Route::post('job-sheet/save-parts/{id}', [Modules\Repair\Http\Controllers\JobSheetController::class, 'saveParts']);
     Route::post('job-sheet/get-part-row', [Modules\Repair\Http\Controllers\JobSheetController::class, 'jobsheetPartRow']);
+
+    Route::get('job-sheet/{job_sheet_id}/transfers/create', [Modules\Repair\Http\Controllers\DeviceTransferController::class, 'create']);
+    Route::post('job-sheet/{job_sheet_id}/transfers', [Modules\Repair\Http\Controllers\DeviceTransferController::class, 'store']);
+    Route::get('job-sheet/{job_sheet_id}/transfers/{transfer_id}/receive', [Modules\Repair\Http\Controllers\DeviceTransferController::class, 'editReceive']);
+    Route::post('job-sheet/{job_sheet_id}/transfers/{transfer_id}/receive', [Modules\Repair\Http\Controllers\DeviceTransferController::class, 'confirmReceive']);
+    Route::post('job-sheet/{job_sheet_id}/transfers/{transfer_id}/cancel', [Modules\Repair\Http\Controllers\DeviceTransferController::class, 'cancel']);
+
+    Route::post('job-sheet/{job_sheet_id}/comments', [Modules\Repair\Http\Controllers\JobSheetCommentController::class, 'store']);
+    Route::delete('job-sheet/{job_sheet_id}/comments/{comment_id}', [Modules\Repair\Http\Controllers\JobSheetCommentController::class, 'destroy']);
+
     Route::resource('job-sheet', \Modules\Repair\Http\Controllers\JobSheetController::class);
     Route::post('update-repair-jobsheet-settings', [Modules\Repair\Http\Controllers\RepairSettingsController::class, 'updateJobsheetSettings']);
     Route::get('job-sheet/print-label/{id}', [Modules\Repair\Http\Controllers\JobSheetController::class, 'printLabel']);
