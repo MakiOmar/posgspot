@@ -76,7 +76,7 @@ class JobSheetCommentController extends Controller
             'created_by' => auth()->id(),
         ]);
 
-        if ($request->ajax()) {
+        if ($request->ajax() || $request->wantsJson()) {
             $comment->load('author');
 
             return [
@@ -110,7 +110,7 @@ class JobSheetCommentController extends Controller
 
         $comment->delete();
 
-        if (request()->ajax()) {
+        if (request()->ajax() || request()->wantsJson()) {
             return [
                 'success' => true,
                 'msg' => __('lang_v1.success'),

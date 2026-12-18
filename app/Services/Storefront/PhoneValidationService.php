@@ -194,7 +194,8 @@ class PhoneValidationService
             $push($this->canonicalNationalDigits($digits, $dial));
         }
 
-        return array_keys($needles);
+        // PHP casts numeric string keys to int; callers expect digit strings.
+        return array_map('strval', array_keys($needles));
     }
 
     public function mobilesMatch(string $stored, string $search, ?string $preferredDialCode = null): bool
