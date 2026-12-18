@@ -43,11 +43,18 @@
             @endif
             <div class="col-md-3">
                 <div class="form-group">
-                    {!! Form::label('location_id', __('business.business_location') . ':*' )!!}
+                    {!! Form::label('location_id', __('repair::lang.received_at_location') . ':*' )!!}
                     {!! Form::select('location_id', $business_locations, $default_location, ['class' => 'form-control', 'placeholder' => __('messages.please_select'), 'required', 'style' => 'width: 100%;']); !!}
                 </div>
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
+                <div class="form-group">
+                    {!! Form::label('current_location_id', __('repair::lang.device_current_location') . ':*' )!!}
+                    @show_tooltip(__('repair::lang.device_current_location_help'))
+                    {!! Form::select('current_location_id', $business_locations, $default_location, ['class' => 'form-control', 'placeholder' => __('messages.please_select'), 'required', 'style' => 'width: 100%;']); !!}
+                </div>
+            </div>
+            <div class="col-md-3">
                 <div class="form-group">
                     {!! Form::label('contact_id', __('role.customer') .':*') !!}
                     <div class="input-group">
@@ -63,7 +70,7 @@
                     </div>
                 </div>
             </div>
-            <div class="col-md-5">
+            <div class="col-md-3">
                 {!! Form::label('service_type',  __('repair::lang.service_type').':*', ['style' => 'margin-left:20px;'])!!}
                 <br>
                 <label class="radio-inline">
@@ -347,6 +354,14 @@
     <script src="{{ asset('js/pos.js?v=' . $asset_v) }}"></script>
     <script type="text/javascript">
         $(document).ready( function() {
+            // Keep current device location in sync with intake location until staff changes it.
+            $('#location_id').on('change', function() {
+                var locationId = $(this).val();
+                if (locationId) {
+                    $('#current_location_id').val(locationId).trigger('change');
+                }
+            });
+
             window.addEventListener("brandAdded", function(evt) {
                 var brand = evt.detail;
                 if(brand.use_for_repair == 1) {

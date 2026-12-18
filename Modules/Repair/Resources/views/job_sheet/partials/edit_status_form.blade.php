@@ -6,6 +6,22 @@
 		</div>
 	</div>
 </div>
+@if(!empty($business_locations))
+<div class="row">
+	<div class="col-md-12">
+		<div class="form-group">
+			{!! Form::label('current_location_id', __('repair::lang.device_current_location') . ':') !!}
+			@show_tooltip(__('repair::lang.device_current_location_help'))
+			{!! Form::select(
+				'current_location_id',
+				$business_locations,
+				$status_update_data['current_location_id'] ?? $job_sheet->effectiveCurrentLocationId(),
+				['class' => 'form-control select2', 'style' => 'width:100%', 'placeholder' => __('messages.please_select'), 'id' => 'current_location_id']
+			); !!}
+		</div>
+	</div>
+</div>
+@endif
 <div class="row">
 	<div class="col-md-12">
 		<div class="form-group">

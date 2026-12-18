@@ -3,6 +3,7 @@
 namespace Modules\Repair\Http\Controllers;
 
 use App\Brands;
+use App\BusinessLocation;
 use App\Category;
 use App\Utils\ModuleUtil;
 use App\Warranty;
@@ -56,13 +57,32 @@ class DataController extends Controller
 
         $transaction->save();
 
-        // Keep linked job sheet status in sync with the invoice repair status
+        // Keep linked job sheet status / current device location in sync (staff/POS only)
         $jobSheetId = $transaction->repair_job_sheet_id ?? ($input['repair_job_sheet_id'] ?? null);
         $statusId = $transaction->repair_status_id ?? ($input['repair_status_id'] ?? null);
-        if (! empty($jobSheetId) && ! empty($statusId)) {
-            JobSheet::where('business_id', $transaction->business_id)
-                ->where('id', $jobSheetId)
-                ->update(['status_id' => $statusId]);
+        $currentLocationId = $input['repair_current_location_id'] ?? null;
+
+        if (! empty($jobSheetId)) {
+            $jobSheetUpdates = [];
+            if (! empty($statusId)) {
+                $jobSheetUpdates['status_id'] = $statusId;
+            }
+
+            if ($currentLocationId !== null && $currentLocationId !== '') {
+                $locationId = (int) $currentLocationId;
+                $locationExists = BusinessLocation::where('business_id', $transaction->business_id)
+                    ->where('id', $locationId)
+                    ->exists();
+                if ($locationExists) {
+                    $jobSheetUpdates['current_location_id'] = $locationId;
+                }
+            }
+
+            if (! empty($jobSheetUpdates)) {
+                JobSheet::where('business_id', $transaction->business_id)
+                    ->where('id', $jobSheetId)
+                    ->update($jobSheetUpdates);
+            }
         }
 
         return $transaction;
@@ -230,6 +250,8 @@ class DataController extends Controller
                 $parts = $job_sheet->getPartsUsed();
             }
 
+            $business_locations = BusinessLocation::forDropdown($business_id, false);
+
             return  [
                 'view_path' => 'repair::repair.partials.repair_pos',
                 'view_data' => [
@@ -242,6 +264,7 @@ class DataController extends Controller
                     'job_sheet' => $job_sheet,
                     'repair_settings' => $repair_settings,
                     'parts' => $parts,
+                    'business_locations' => $business_locations,
                 ],
                 'module_js_path' => 'repair::layouts.partials.javascripts',
                 'module_css_path' => 'repair::job_sheet.tagify_css',

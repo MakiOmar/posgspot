@@ -13,7 +13,8 @@
             <th>@lang('role.customer')</th>
             <th>@lang('lang_v1.contact_id')</th>
             <th>@lang('repair::lang.customer_phone')</th>
-            <th>@lang('business.location')</th>
+            <th>@lang('repair::lang.received_at_location')</th>
+            <th>@lang('repair::lang.device_current_location')</th>
             <th>@lang('product.brand')</th>
             <th>@lang('repair::lang.device')</th>
             <th>@lang('repair::lang.device_model')</th>

@@ -210,4 +210,7 @@ return [
     'brand_model' => 'Brand/Model',
     'this_setting_applies_job_sheet_to_print_format_2_only' => 'This setting applies Job Sheet to Print Format 2 only',
     'version_info' => 'Repair module version - <code> :version </code>',
+    'device_current_location' => 'Device current location',
+    'device_current_location_help' => 'Where the device is now. Update this when the device is moved to another branch or workshop. Visible to staff only — not shown to customers or on the website.',
+    'received_at_location' => 'Received at location',
 ];

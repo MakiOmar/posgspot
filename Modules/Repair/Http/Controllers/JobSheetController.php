@@ -100,6 +100,12 @@ class JobSheetController extends Controller
                         'bl.id'
                     )
                     ->leftJoin(
+                        'business_locations AS current_bl',
+                        'repair_job_sheets.current_location_id',
+                        '=',
+                        'current_bl.id'
+                    )
+                    ->leftJoin(
                         'categories as device',
                         'device.id',
                         '=',
@@ -108,7 +114,7 @@ class JobSheetController extends Controller
                     ->leftJoin('users', 'repair_job_sheets.created_by', '=', 'users.id')
                     ->where('repair_job_sheets.business_id', $business_id)
                     ->orderBy('repair_job_sheets.created_at', 'desc')
-                    ->select('delivery_date', 'job_sheet_no', DB::raw("CONCAT(COALESCE(technecian.surname, ''),' ',COALESCE(technecian.first_name, ''),' ',COALESCE(technecian.last_name,'')) as technecian"), DB::raw("CONCAT(COALESCE(users.surname, ''),' ',COALESCE(users.first_name, ''),' ',COALESCE(users.last_name,'')) as added_by"), 'contacts.name as customer' , 'contacts.contact_id', 'contacts.mobile as mobile', 'b.name as brand', 'rdm.name as device_model', 'serial_no', 'estimated_cost', 'rs.name as status', 'repair_job_sheets.id as id', 'repair_job_sheets.created_at as created_at', 'service_type', 'rs.color as status_color', 'bl.name as location', 'rs.is_completed_status', 'device.name as device', 'repair_job_sheets.custom_field_1', 'repair_job_sheets.custom_field_2', 'repair_job_sheets.custom_field_3', 'repair_job_sheets.custom_field_4', 'repair_job_sheets.custom_field_5');
+                    ->select('delivery_date', 'job_sheet_no', DB::raw("CONCAT(COALESCE(technecian.surname, ''),' ',COALESCE(technecian.first_name, ''),' ',COALESCE(technecian.last_name,'')) as technecian"), DB::raw("CONCAT(COALESCE(users.surname, ''),' ',COALESCE(users.first_name, ''),' ',COALESCE(users.last_name,'')) as added_by"), 'contacts.name as customer' , 'contacts.contact_id', 'contacts.mobile as mobile', 'b.name as brand', 'rdm.name as device_model', 'serial_no', 'estimated_cost', 'rs.name as status', 'repair_job_sheets.id as id', 'repair_job_sheets.created_at as created_at', 'service_type', 'rs.color as status_color', 'bl.name as location', DB::raw('COALESCE(current_bl.name, bl.name) as current_location'), 'rs.is_completed_status', 'device.name as device', 'repair_job_sheets.custom_field_1', 'repair_job_sheets.custom_field_2', 'repair_job_sheets.custom_field_3', 'repair_job_sheets.custom_field_4', 'repair_job_sheets.custom_field_5');
 
             //if user is not admin get only assgined/created_by job sheet
             if (! auth()->user()->can('job_sheet.view_all')) {
@@ -121,15 +127,25 @@ class JobSheetController extends Controller
                 }
             }
 
-            //if location is not all get only assgined location job sheet
+            //if location is not all get only assgined location job sheet (intake or current)
             $permitted_locations = auth()->user()->permitted_locations();
             if ($permitted_locations != 'all') {
-                $job_sheets->whereIn('repair_job_sheets.location_id', $permitted_locations);
+                $job_sheets->where(function ($query) use ($permitted_locations) {
+                    $query->whereIn('repair_job_sheets.location_id', $permitted_locations)
+                        ->orWhereIn('repair_job_sheets.current_location_id', $permitted_locations);
+                });
             }
 
-            //filter location
+            //filter location by where the device currently is
             if (! empty(request()->get('location_id'))) {
-                $job_sheets->where('repair_job_sheets.location_id', request()->get('location_id'));
+                $filter_location_id = request()->get('location_id');
+                $job_sheets->where(function ($query) use ($filter_location_id) {
+                    $query->where('repair_job_sheets.current_location_id', $filter_location_id)
+                        ->orWhere(function ($q) use ($filter_location_id) {
+                            $q->whereNull('repair_job_sheets.current_location_id')
+                                ->where('repair_job_sheets.location_id', $filter_location_id);
+                        });
+                });
             }
 
 
@@ -381,7 +397,7 @@ class JobSheetController extends Controller
         }
 
         try {
-            $input = $request->only('contact_id', 'service_type', 'brand_id', 'device_id', 'device_model_id', 'security_pwd', 'security_pattern', 'serial_no', 'status_id', 'delivery_date', 'estimated_cost', 'product_configuration', 'defects', 'product_condition', 'service_staff', 'location_id', 'pick_up_on_site_addr', 'comment_by_ss', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'custom_field_5');
+            $input = $request->only('contact_id', 'service_type', 'brand_id', 'device_id', 'device_model_id', 'security_pwd', 'security_pattern', 'serial_no', 'status_id', 'delivery_date', 'estimated_cost', 'product_configuration', 'defects', 'product_condition', 'service_staff', 'location_id', 'current_location_id', 'pick_up_on_site_addr', 'comment_by_ss', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'custom_field_5');
 
             if (! empty($input['delivery_date'])) {
                 $input['delivery_date'] = $this->commonUtil->uf_date($input['delivery_date'], true);
@@ -394,6 +410,12 @@ class JobSheetController extends Controller
             if (! empty($request->input('repair_checklist'))) {
                 $input['checklist'] = $request->input('repair_checklist');
             }
+
+            $input['current_location_id'] = $this->resolveJobSheetCurrentLocationId(
+                $business_id,
+                $input['current_location_id'] ?? null,
+                $input['location_id'] ?? null
+            );
 
             DB::beginTransaction();
 
@@ -485,7 +507,7 @@ class JobSheetController extends Controller
 
         $query = JobSheet::with('customer',
                         'customer.business', 'technician',
-                        'status', 'Brand', 'Device', 'deviceModel', 'businessLocation', 'invoices', 'media')
+                        'status', 'Brand', 'Device', 'deviceModel', 'businessLocation', 'currentLocation', 'invoices', 'media')
                         ->where('business_id', $business_id);
 
         //if user is not admin or didn't have permission `job_sheet.view_all` get only assgined/created_by job sheet
@@ -530,6 +552,7 @@ class JobSheetController extends Controller
         }
 
         $job_sheet = JobSheet::where('business_id', $business_id)
+                    ->with(['businessLocation', 'customer'])
                     ->findOrFail($id);
 
         $repair_statuses = RepairStatus::getRepairSatuses($business_id);
@@ -550,8 +573,10 @@ class JobSheetController extends Controller
             $technecians = $this->commonUtil->serviceStaffDropdown($business_id);
         }
 
+        $business_locations = BusinessLocation::forDropdown($business_id, false);
+
         return view('repair::job_sheet.edit')
-            ->with(compact('job_sheet', 'repair_statuses', 'device_models', 'brands', 'devices', 'default_status', 'technecians', 'types', 'customer_groups', 'repair_settings'));
+            ->with(compact('job_sheet', 'repair_statuses', 'device_models', 'brands', 'devices', 'default_status', 'technecians', 'types', 'customer_groups', 'repair_settings', 'business_locations'));
     }
 
     /**
@@ -570,7 +595,7 @@ class JobSheetController extends Controller
         }
 
         try {
-            $input = $request->only('contact_id', 'service_type', 'brand_id', 'device_id', 'device_model_id', 'security_pwd', 'security_pattern', 'serial_no', 'status_id', 'delivery_date', 'estimated_cost', 'product_configuration', 'defects', 'product_condition', 'service_staff', 'pick_up_on_site_addr', 'comment_by_ss', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'custom_field_5');
+            $input = $request->only('contact_id', 'service_type', 'brand_id', 'device_id', 'device_model_id', 'security_pwd', 'security_pattern', 'serial_no', 'status_id', 'delivery_date', 'estimated_cost', 'product_configuration', 'defects', 'product_condition', 'service_staff', 'current_location_id', 'pick_up_on_site_addr', 'comment_by_ss', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'custom_field_5');
 
             if (! empty($input['delivery_date'])) {
                 $input['delivery_date'] = $this->commonUtil->uf_date($input['delivery_date'], true);
@@ -590,6 +615,12 @@ class JobSheetController extends Controller
 
             $job_sheet = JobSheet::where('business_id', $business_id)
                             ->findOrFail($id);
+
+            $input['current_location_id'] = $this->resolveJobSheetCurrentLocationId(
+                $business_id,
+                $input['current_location_id'] ?? null,
+                $job_sheet->location_id
+            );
 
             $job_sheet->update($input);
 
@@ -704,16 +735,27 @@ class JobSheetController extends Controller
 
             $status_dropdown = RepairStatus::forDropdown($business_id, true);
             $status_template_tags = $this->repairUtil->getRepairStatusTemplateTags();
+            $business_locations = BusinessLocation::forDropdown($business_id, false);
 
             return view('repair::job_sheet.partials.edit_status')
-                ->with(compact('job_sheet', 'status_dropdown', 'status_template_tags'));
+                ->with(compact('job_sheet', 'status_dropdown', 'status_template_tags', 'business_locations'));
         }
     }
 
     private function updateJobsheetStatus($input, $jobsheet_id)
     {
         $job_sheet = JobSheet::where('business_id', $input['business_id'])->findOrFail($jobsheet_id);
+        $previous_location_id = $job_sheet->effectiveCurrentLocationId();
         $job_sheet->status_id = $input['status_id'];
+
+        if (array_key_exists('current_location_id', $input)) {
+            $job_sheet->current_location_id = $this->resolveJobSheetCurrentLocationId(
+                $input['business_id'],
+                $input['current_location_id'],
+                $job_sheet->location_id
+            );
+        }
+
         $job_sheet->save();
 
         $status = RepairStatus::where('business_id', $input['business_id'])->findOrFail($input['status_id']);
@@ -741,10 +783,46 @@ class JobSheetController extends Controller
             }
         }
 
+        $activity_props = [
+            'update_note' => $input['update_note'] ?? null,
+            'updated_status' => $status->name,
+        ];
+
+        $new_location_id = $job_sheet->effectiveCurrentLocationId();
+        if (! empty($new_location_id) && (int) $previous_location_id !== (int) $new_location_id) {
+            $location = BusinessLocation::find($new_location_id);
+            $activity_props['updated_current_location'] = $location ? $location->name : $new_location_id;
+        }
+
         activity()
             ->performedOn($job_sheet)
-            ->withProperties(['update_note' => $input['update_note'], 'updated_status' => $status->name])
+            ->withProperties($activity_props)
             ->log('status_changed');
+    }
+
+    /**
+     * Validate current location belongs to business; default to intake location.
+     */
+    private function resolveJobSheetCurrentLocationId(int $business_id, $current_location_id, $fallback_location_id): ?int
+    {
+        $candidate = ! empty($current_location_id) ? (int) $current_location_id : null;
+        if (empty($candidate) && ! empty($fallback_location_id)) {
+            $candidate = (int) $fallback_location_id;
+        }
+
+        if (empty($candidate)) {
+            return null;
+        }
+
+        $exists = BusinessLocation::where('business_id', $business_id)
+            ->where('id', $candidate)
+            ->exists();
+
+        if (! $exists) {
+            return ! empty($fallback_location_id) ? (int) $fallback_location_id : null;
+        }
+
+        return $candidate;
     }
 
     public function updateStatus(Request $request, $id)
@@ -760,6 +838,7 @@ class JobSheetController extends Controller
                 $input = $request->only([
                     'status_id',
                     'update_note',
+                    'current_location_id',
                 ]);
 
                 $input['business_id'] = $business_id;
@@ -858,9 +937,10 @@ class JobSheetController extends Controller
 
         $status_dropdown = RepairStatus::forDropdown($business_id, true);
         $status_template_tags = $this->repairUtil->getRepairStatusTemplateTags();
+        $business_locations = BusinessLocation::forDropdown($business_id, false);
 
         return view('repair::job_sheet.add_parts')
-            ->with(compact('job_sheet', 'parts', 'status_update_data', 'status_dropdown', 'status_template_tags'));
+            ->with(compact('job_sheet', 'parts', 'status_update_data', 'status_dropdown', 'status_template_tags', 'business_locations'));
     }
 
     public function saveParts(Request $request, $id)
@@ -881,6 +961,7 @@ class JobSheetController extends Controller
                 $input = $request->only([
                     'status_id',
                     'update_note',
+                    'current_location_id',
                 ]);
 
                 $input['business_id'] = $business_id;

@@ -96,6 +96,24 @@ class JobSheet extends Model
     }
 
     /**
+     * Location where the device currently is (staff/POS only; may differ from intake).
+     */
+    public function currentLocation()
+    {
+        return $this->belongsTo(\App\BusinessLocation::class, 'current_location_id');
+    }
+
+    /**
+     * Effective current location id (falls back to intake location).
+     */
+    public function effectiveCurrentLocationId(): ?int
+    {
+        return ! empty($this->current_location_id)
+            ? (int) $this->current_location_id
+            : (! empty($this->location_id) ? (int) $this->location_id : null);
+    }
+
+    /**
      * Get the repair for the job sheet
      */
     public function invoices()

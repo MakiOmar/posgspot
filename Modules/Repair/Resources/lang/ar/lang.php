@@ -123,6 +123,10 @@ return [
     'job_sheet_prefix' => 'بادئة رقم ورقة العمل',
     'technician' => 'الفني',
     'job_sheet_number' => 'رقم ورقة العمل',
+    'device_current_location' => 'الموقع الحالي للجهاز',
+    'device_current_location_help' => 'أين يوجد الجهاز الآن. حدّثه عند نقل الجهاز إلى فرع أو ورشة أخرى. يظهر للموظفين فقط — لا يظهر للعملاء أو على الموقع.',
+    'received_at_location' => 'موقع الاستلام',
+
     'security_pattern' => 'نمط الأمان',
     'customer_signature' => 'توقيع العميل',
     'authorized_signature' => 'التوقيع المعتمد',

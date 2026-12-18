@@ -178,6 +178,7 @@
                 { data: 'contact_id', name: 'contacts.contact_id' },
                 { data: 'mobile', name: 'contacts.mobile' },
                 { data: 'location', name: 'bl.name' },
+                { data: 'current_location', name: 'current_bl.name' },
                 { data: 'brand', name: 'b.name' },
                 { data: 'device', name: 'device.name' },
                 { data: 'device_model', name: 'rdm.name' },
