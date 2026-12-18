@@ -227,11 +227,21 @@ $jobsheet_settings['contact_custom_fields'] : [];
                         <tr>
                             <td colspan="2">
                                 <b>
-                                    @lang('business.location'):
+                                    @lang('repair::lang.received_at_location'):
                                 </b>
                             </td>
                             <td>
                                 {{$job_sheet->businessLocation?->name}}
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2">
+                                <b>
+                                    @lang('repair::lang.device_current_location'):
+                                </b>
+                            </td>
+                            <td>
+                                {{ $job_sheet->currentLocation->name ?? $job_sheet->businessLocation?->name }}
                             </td>
                         </tr>
                         <tr>

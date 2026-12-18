@@ -1173,7 +1173,10 @@ class SellPosController extends Controller
         $sub_type = request()->get('sub_type');
 
         //pos screen view from module
-        $pos_module_data = $this->moduleUtil->getModuleData('get_pos_screen_view', ['sub_type' => $sub_type]);
+        $pos_module_data = $this->moduleUtil->getModuleData('get_pos_screen_view', [
+            'sub_type' => $sub_type,
+            'job_sheet_id' => $transaction->repair_job_sheet_id ?? request()->get('job_sheet_id'),
+        ]);
 
         $invoice_schemes = [];
         $default_invoice_schemes = null;

@@ -67,6 +67,24 @@
                         </label>
                     </div>
                 </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            {!! Form::label('current_location_id', __('repair::lang.device_current_location') . ':*') !!}
+                            @show_tooltip(__('repair::lang.device_current_location_help'))
+                            {!! Form::select(
+                                'current_location_id',
+                                $business_locations,
+                                $job_sheet->effectiveCurrentLocationId(),
+                                ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required', 'style' => 'width: 100%;']
+                            ); !!}
+                            <p class="help-block">
+                                @lang('repair::lang.received_at_location'):
+                                {{ $job_sheet->businessLocation->name ?? '-' }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
                 @if($job_sheet->service_type == 'pick_up' || $job_sheet->service_type == 'on_site')
                     @php
                         $avail_addr = true;

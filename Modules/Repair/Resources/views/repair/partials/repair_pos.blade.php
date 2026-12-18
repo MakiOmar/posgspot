@@ -1,5 +1,6 @@
 @php
 	$repair = [];
+	$repair_current_location_id = null;
 	if (!empty($view_data['job_sheet'])) {
 		$repair['repair_job_sheet_id'] = $view_data['job_sheet']['id'];
 		$repair['repair_due_date'] = $view_data['job_sheet']['delivery_date'];
@@ -12,6 +13,9 @@
 		$repair['repair_serial_no'] = $view_data['job_sheet']['serial_no'];
 		$repair['repair_defects'] = $view_data['job_sheet']['defects'];
 		$repair['res_waiter_id'] = $view_data['job_sheet']['service_staff'];
+		$repair_current_location_id = !empty($view_data['job_sheet']['current_location_id'])
+			? $view_data['job_sheet']['current_location_id']
+			: ($view_data['job_sheet']['location_id'] ?? null);
 	} elseif (!empty($transaction)) {
 		$repair['repair_due_date'] = $transaction['repair_due_date'];
 		$repair['repair_completed_on'] = $transaction['repair_completed_on'];
@@ -97,6 +101,20 @@
 			</select>
 		</div>
 	</div>
+	@if(!empty($view_data['business_locations']))
+		<div class="col-sm-4">
+			<div class="form-group">
+				{!! Form::label('repair_current_location_id', __('repair::lang.device_current_location') . ':') !!}
+				@show_tooltip(__('repair::lang.device_current_location_help'))
+				{!! Form::select(
+					'repair_current_location_id',
+					$view_data['business_locations'],
+					$repair_current_location_id,
+					['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'id' => 'repair_current_location_id', 'style' => 'width: 100%;']
+				); !!}
+			</div>
+		</div>
+	@endif
 </div>
 <div class="row">
 	<div class="col-sm-4">
