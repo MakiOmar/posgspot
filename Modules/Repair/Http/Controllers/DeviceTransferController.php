@@ -46,11 +46,26 @@ class DeviceTransferController extends Controller
         }
     }
 
+    private function isPrivileged(int $business_id): bool
+    {
+        $user = auth()->user();
+
+        return $user->can('superadmin') || $this->commonUtil->is_admin($user, $business_id);
+    }
+
+    private function assertRepairModule(int $business_id): void
+    {
+        if (! (auth()->user()->can('superadmin')
+            || $this->moduleUtil->hasThePermissionInSubscription($business_id, 'repair_module'))) {
+            abort(403, 'Unauthorized action.');
+        }
+    }
+
     private function findAccessibleJobSheet(int $business_id, int $job_sheet_id): JobSheet
     {
         $query = JobSheet::where('business_id', $business_id);
 
-        if (! ($this->commonUtil->is_admin(auth()->user(), $business_id) || auth()->user()->can('job_sheet.view_all'))) {
+        if (! ($this->isPrivileged($business_id) || auth()->user()->can('job_sheet.view_all'))) {
             $user_id = auth()->user()->id;
             $query->where(function ($q) use ($user_id) {
                 $q->where('repair_job_sheets.service_staff', $user_id)
@@ -59,6 +74,46 @@ class DeviceTransferController extends Controller
         }
 
         return $query->findOrFail($job_sheet_id);
+    }
+
+    private function findJobSheetForReceive(int $business_id, int $job_sheet_id): JobSheet
+    {
+        $query = JobSheet::where('business_id', $business_id);
+        $user = auth()->user();
+
+        if (! ($this->isPrivileged($business_id) || $user->can('job_sheet.view_all'))) {
+            $user_id = $user->id;
+            $permitted = $user->permitted_locations();
+            $query->where(function ($q) use ($user_id, $permitted, $user) {
+                $q->where('repair_job_sheets.service_staff', $user_id)
+                    ->orWhere('repair_job_sheets.created_by', $user_id)
+                    ->orWhereHas('transfers', function ($tq) use ($user, $permitted) {
+                        $tq->where('status', DeviceTransfer::STATUS_IN_TRANSIT)
+                            ->where(function ($open) use ($user, $permitted) {
+                                $open->where(function ($external) use ($user) {
+                                    $external->where('to_type', DeviceTransfer::TYPE_EXTERNAL)
+                                        ->where('sent_by', $user->id);
+                                })->orWhere(function ($internal) use ($permitted) {
+                                    $internal->where('to_type', DeviceTransfer::TYPE_INTERNAL);
+                                    if ($permitted !== 'all') {
+                                        $internal->whereIn('to_location_id', ! empty($permitted) ? $permitted : [0]);
+                                    }
+                                });
+                            });
+                    });
+            });
+        }
+
+        return $query->findOrFail($job_sheet_id);
+    }
+
+    private function assertCanConfirmReceive(int $business_id, DeviceTransfer $transfer): void
+    {
+        $this->assertRepairModule($business_id);
+
+        if (! $transfer->userCanConfirmReceive(auth()->user(), $this->isPrivileged($business_id))) {
+            abort(403, 'Unauthorized action.');
+        }
     }
 
     /**
@@ -206,14 +261,14 @@ class DeviceTransferController extends Controller
     public function editReceive(int $job_sheet_id, int $transfer_id)
     {
         $business_id = (int) request()->session()->get('user.business_id');
-        $this->assertJobSheetAccess($business_id);
-        $this->assertCanMutate($business_id);
 
-        $job_sheet = $this->findAccessibleJobSheet($business_id, $job_sheet_id);
+        $job_sheet = $this->findJobSheetForReceive($business_id, $job_sheet_id);
         $transfer = DeviceTransfer::where('business_id', $business_id)
             ->where('job_sheet_id', $job_sheet->id)
             ->with(['toLocation', 'toExternalLocation', 'fromLocation', 'fromExternalLocation'])
             ->findOrFail($transfer_id);
+
+        $this->assertCanConfirmReceive($business_id, $transfer);
 
         if (! $transfer->isInTransit()) {
             return response()->json([
@@ -232,13 +287,13 @@ class DeviceTransferController extends Controller
     public function confirmReceive(Request $request, int $job_sheet_id, int $transfer_id)
     {
         $business_id = (int) request()->session()->get('user.business_id');
-        $this->assertJobSheetAccess($business_id);
-        $this->assertCanMutate($business_id);
 
-        $job_sheet = $this->findAccessibleJobSheet($business_id, $job_sheet_id);
+        $job_sheet = $this->findJobSheetForReceive($business_id, $job_sheet_id);
         $transfer = DeviceTransfer::where('business_id', $business_id)
             ->where('job_sheet_id', $job_sheet->id)
             ->findOrFail($transfer_id);
+
+        $this->assertCanConfirmReceive($business_id, $transfer);
 
         if (! $transfer->isInTransit()) {
             return redirect()->back()->with('status', [

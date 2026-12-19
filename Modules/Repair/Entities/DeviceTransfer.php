@@ -85,6 +85,32 @@ class DeviceTransfer extends Model
         return $this->status === self::STATUS_IN_TRANSIT;
     }
 
+    /**
+     * Internal receive: admin/superadmin, or a user permitted at the destination branch.
+     * External receive: admin/superadmin, or the user who started the transfer.
+     */
+    public function userCanConfirmReceive(\App\User $user, bool $privileged = false): bool
+    {
+        if ($privileged || $user->can('superadmin')) {
+            return true;
+        }
+
+        if ($this->to_type === self::TYPE_EXTERNAL) {
+            return ! empty($this->sent_by) && (int) $this->sent_by === (int) $user->id;
+        }
+
+        if ($this->to_type !== self::TYPE_INTERNAL || empty($this->to_location_id)) {
+            return false;
+        }
+
+        $permitted = $user->permitted_locations($user->business_id);
+        if ($permitted === 'all') {
+            return true;
+        }
+
+        return in_array((int) $this->to_location_id, array_map('intval', (array) $permitted), true);
+    }
+
     public function fromPlaceName(): string
     {
         if ($this->from_type === self::TYPE_EXTERNAL) {

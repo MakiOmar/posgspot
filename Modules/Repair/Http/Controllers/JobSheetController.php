@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Modules\Repair\Entities\DeviceModel;
+use Modules\Repair\Entities\DeviceTransfer;
 use Modules\Repair\Entities\JobSheet;
 use Modules\Repair\Entities\RepairStatus;
 use Modules\Repair\Utils\RepairUtil;
@@ -65,7 +66,7 @@ class JobSheetController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') || ($this->moduleUtil->hasThePermissionInSubscription($business_id, 'repair_module') && (auth()->user()->can('job_sheet.view_assigned') || auth()->user()->can('job_sheet.view_all') || auth()->user()->can('job_sheet.create'))))) {
+        if (! $this->canAccessJobSheets($business_id)) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -151,25 +152,7 @@ class JobSheetController extends Controller
                         'repair_job_sheets.custom_field_5'
                     );
 
-            //if user is not admin get only assgined/created_by job sheet
-            if (! auth()->user()->can('job_sheet.view_all')) {
-                if (! $is_user_admin) {
-                    $user_id = auth()->user()->id;
-                    $job_sheets->where(function ($query) use ($user_id) {
-                        $query->where('repair_job_sheets.service_staff', $user_id)
-                            ->orWhere('repair_job_sheets.created_by', $user_id);
-                    });
-                }
-            }
-
-            //if location is not all get only assgined location job sheet (intake or current)
-            $permitted_locations = auth()->user()->permitted_locations();
-            if ($permitted_locations != 'all') {
-                $job_sheets->where(function ($query) use ($permitted_locations) {
-                    $query->whereIn('repair_job_sheets.location_id', $permitted_locations)
-                        ->orWhereIn('repair_job_sheets.current_location_id', $permitted_locations);
-                });
-            }
+            $this->restrictJobSheetsToUser($job_sheets, $business_id, $is_user_admin);
 
             //filter location by where the device currently is (internal places only)
             if (! empty(request()->get('location_id'))) {
@@ -239,7 +222,7 @@ class JobSheetController extends Controller
 
                     $html .= '<ul class="dropdown-menu dropdown-menu-left" role="menu">';
 
-                    if (auth()->user()->can('job_sheet.view_assigned') || auth()->user()->can('job_sheet.view_all') || auth()->user()->can('job_sheet.create')) {
+                    if ($this->canAccessJobSheets((int) request()->session()->get('user.business_id'))) {
                         $html .= '<li>
                                 <a href="'.action([\Modules\Repair\Http\Controllers\JobSheetController::class, 'show'], [$row->id]).'" class="cursor-pointer"><i class="fa fa-eye"></i> '.__('messages.view').'
                                 </a>
@@ -538,7 +521,7 @@ class JobSheetController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') || ($this->moduleUtil->hasThePermissionInSubscription($business_id, 'repair_module') && (auth()->user()->can('job_sheet.view_assigned') || auth()->user()->can('job_sheet.view_all') || auth()->user()->can('job_sheet.create'))))) {
+        if (! $this->canAccessJobSheets($business_id)) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -551,14 +534,7 @@ class JobSheetController extends Controller
                         'invoices', 'media')
                         ->where('business_id', $business_id);
 
-        //if user is not admin or didn't have permission `job_sheet.view_all` get only assgined/created_by job sheet
-        if (! ($this->commonUtil->is_admin(auth()->user(), $business_id) || auth()->user()->can('job_sheet.view_all'))) {
-            $user_id = auth()->user()->id;
-            $query->where(function ($q) use ($user_id) {
-                $q->where('repair_job_sheets.service_staff', $user_id)
-                    ->orWhere('repair_job_sheets.created_by', $user_id);
-            });
-        }
+        $this->restrictJobSheetsToUser($query, $business_id, $this->commonUtil->is_admin(auth()->user(), $business_id));
 
         $job_sheet = $query->findOrFail($id);
 
@@ -1224,5 +1200,99 @@ class JobSheetController extends Controller
             ->action([\Modules\Repair\Http\Controllers\JobSheetController::class, 'show'], [$job_sheet->id])
             ->with('status', ['success' => true,
                 'msg' => __('lang_v1.success'), ]);
+    }
+
+    private function canAccessJobSheets(int $business_id): bool
+    {
+        $user = auth()->user();
+        if ($user->can('superadmin')) {
+            return true;
+        }
+
+        if (! $this->moduleUtil->hasThePermissionInSubscription($business_id, 'repair_module')) {
+            return false;
+        }
+
+        if ($user->can('job_sheet.view_assigned')
+            || $user->can('job_sheet.view_all')
+            || $user->can('job_sheet.create')
+            || $user->can('job_sheet.edit')
+            || $this->commonUtil->is_admin($user, $business_id)) {
+            return true;
+        }
+
+        $permitted = $user->permitted_locations();
+
+        return $permitted === 'all' || ! empty($permitted);
+    }
+
+    /**
+     * Limit job sheets to assigned/created rows, plus sheets transferred to a permitted branch.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     */
+    private function restrictJobSheetsToUser($query, int $business_id, bool $is_user_admin): void
+    {
+        $user = auth()->user();
+
+        if (! ($is_user_admin || $user->can('superadmin') || $user->can('job_sheet.view_all'))) {
+            $user_id = $user->id;
+            $permitted = $user->permitted_locations();
+            $query->where(function ($q) use ($user_id, $permitted, $user) {
+                $q->where('repair_job_sheets.service_staff', $user_id)
+                    ->orWhere('repair_job_sheets.created_by', $user_id)
+                    ->orWhereHas('transfers', function ($tq) use ($user, $permitted) {
+                        $this->constrainTransfersVisibleToDestination($tq, $user, $permitted);
+                    });
+            });
+        }
+
+        $permitted_locations = $user->permitted_locations();
+        if ($permitted_locations != 'all') {
+            $query->where(function ($q) use ($permitted_locations) {
+                $ids = ! empty($permitted_locations) ? $permitted_locations : [0];
+                $q->whereIn('repair_job_sheets.location_id', $ids)
+                    ->orWhereIn('repair_job_sheets.current_location_id', $ids)
+                    ->orWhereHas('transfers', function ($tq) use ($ids) {
+                        $tq->where('to_type', DeviceTransfer::TYPE_INTERNAL)
+                            ->whereIn('to_location_id', $ids)
+                            ->where('status', DeviceTransfer::STATUS_IN_TRANSIT);
+                    });
+            });
+        }
+    }
+
+    /**
+     * Destination staff may open a sheet only when it was transferred to their branch.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  string|array<int, int>  $permitted
+     */
+    private function constrainTransfersVisibleToDestination($query, $user, $permitted): void
+    {
+        $query->where(function ($open) use ($user, $permitted) {
+            $open->where(function ($external) use ($user) {
+                $external->where('to_type', DeviceTransfer::TYPE_EXTERNAL)
+                    ->where('sent_by', $user->id)
+                    ->where('status', DeviceTransfer::STATUS_IN_TRANSIT);
+            })->orWhere(function ($internal) use ($permitted) {
+                $internal->where('to_type', DeviceTransfer::TYPE_INTERNAL)
+                    ->where(function ($status) {
+                        $status->where('status', DeviceTransfer::STATUS_IN_TRANSIT)
+                            ->orWhere(function ($received) {
+                                $received->where('status', DeviceTransfer::STATUS_RECEIVED)
+                                    ->whereHas('jobSheet', function ($jobSheet) {
+                                        $jobSheet->whereColumn(
+                                            'repair_job_sheets.current_location_id',
+                                            'repair_device_transfers.to_location_id'
+                                        );
+                                    });
+                            });
+                    });
+                if ($permitted !== 'all') {
+                    $internal->whereIn('to_location_id', ! empty($permitted) ? $permitted : [0]);
+                }
+            });
+        });
     }
 }

@@ -1,8 +1,11 @@
 @php
     $open_transfer = $job_sheet->openTransfer;
-    $can_mutate = auth()->user()->can('superadmin')
-        || auth()->user()->can('job_sheet.edit')
+    $is_privileged = auth()->user()->can('superadmin')
         || (isset($is_admin) && $is_admin);
+    $can_mutate = $is_privileged
+        || auth()->user()->can('job_sheet.edit');
+    $can_confirm = ! empty($open_transfer)
+        && $open_transfer->userCanConfirmReceive(auth()->user(), $is_privileged);
 @endphp
 <div class="box box-solid no-print">
     <div class="box-header with-border">
@@ -33,12 +36,14 @@
                 @if(!empty($open_transfer->send_note))
                     <p>{{ $open_transfer->send_note }}</p>
                 @endif
-                @if($can_mutate)
+                @if($can_confirm)
                     <button type="button"
                         class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-success tw-text-white btn_confirm_transfer_receive"
                         data-href="{{ action([\Modules\Repair\Http\Controllers\DeviceTransferController::class, 'editReceive'], [$job_sheet->id, $open_transfer->id]) }}">
                         @lang('repair::lang.confirm_receive')
                     </button>
+                @endif
+                @if($can_mutate)
                     {!! Form::open([
                         'url' => action([\Modules\Repair\Http\Controllers\DeviceTransferController::class, 'cancel'], [$job_sheet->id, $open_transfer->id]),
                         'method' => 'post',

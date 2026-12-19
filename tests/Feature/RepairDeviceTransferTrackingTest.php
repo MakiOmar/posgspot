@@ -5,8 +5,13 @@ namespace Tests\Feature;
 use App\BusinessLocation;
 use App\Contact;
 use App\User;
+use App\Utils\ModuleUtil;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Modules\Repair\Entities\DeviceTransfer;
 use Modules\Repair\Entities\ExternalLocation;
 use Modules\Repair\Entities\JobSheet;
@@ -99,6 +104,59 @@ class RepairDeviceTransferTrackingTest extends TestCase
             'status_id' => $status->id,
             'created_by' => $admin->id,
         ]);
+    }
+
+    private function skipIfRepairModuleUnavailable(): void
+    {
+        $moduleUtil = app(ModuleUtil::class);
+        if (! $moduleUtil->isSuperadminInstalled()) {
+            return;
+        }
+
+        $package = \Modules\Superadmin\Entities\Subscription::active_subscription(self::BUSINESS_ID);
+        if (empty($package) || empty($package['package_details']['repair_module'])) {
+            $this->markTestSkipped('repair_module is not in the active subscription.');
+        }
+    }
+
+    /** Staff user with the given role permissions and direct location permissions. */
+    private function staffWith(array $permissions): User
+    {
+        foreach ($permissions as $name) {
+            Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        }
+
+        $role = Role::create([
+            'name' => 'ZZ Transfer '.uniqid().'#'.self::BUSINESS_ID,
+            'business_id' => self::BUSINESS_ID,
+            'guard_name' => 'web',
+        ]);
+        $locationPermissions = array_values(array_filter($permissions, fn ($name) => str_starts_with($name, 'location.')));
+        $role->syncPermissions(array_diff($permissions, $locationPermissions));
+
+        $id = (int) User::max('id') + 1;
+        User::forceCreate([
+            'id' => $id,
+            'user_type' => 'user',
+            'surname' => '',
+            'first_name' => 'ZZ Transfer',
+            'last_name' => 'Staff',
+            'username' => 'zz_transfer_'.uniqid(),
+            'email' => 'zz_transfer_'.uniqid().'@example.test',
+            'password' => Hash::make('secret'),
+            'language' => 'en',
+            'business_id' => self::BUSINESS_ID,
+            'status' => 'active',
+            'allow_login' => 1,
+        ]);
+        $user = User::findOrFail($id);
+        $user->assignRole($role->name);
+        if (! empty($locationPermissions)) {
+            $user->givePermissionTo($locationPermissions);
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        return $user->fresh();
     }
 
     public function test_effective_current_place_supports_external(): void
@@ -294,5 +352,131 @@ class RepairDeviceTransferTrackingTest extends TestCase
         ] as $key) {
             $this->assertArrayNotHasKey($key, $first);
         }
+    }
+
+    public function test_internal_receive_allowed_for_destination_location_user_not_origin(): void
+    {
+        $this->skipIfRepairModuleUnavailable();
+        [$location, $secondLocation, $contact, $status, $admin] = $this->fixtures();
+        if (! $secondLocation) {
+            $this->markTestSkipped('Need two business locations for internal transfer.');
+        }
+
+        $originStaff = $this->staffWith([
+            'job_sheet.view_assigned',
+            'job_sheet.edit',
+            'location.'.$location->id,
+        ]);
+        $destinationStaff = $this->staffWith([
+            'job_sheet.view_assigned',
+            'location.'.$secondLocation->id,
+        ]);
+
+        $jobSheet = $this->makeJobSheet($location, $contact, $status, $admin);
+        $jobSheet->service_staff = $originStaff->id;
+        $jobSheet->save();
+
+        $this->actingAs($originStaff)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers', [
+                'to_type' => 'internal',
+                'to_location_id' => $secondLocation->id,
+            ])
+            ->assertRedirect();
+
+        $transfer = DeviceTransfer::where('job_sheet_id', $jobSheet->id)->latest('id')->first();
+        $this->assertNotNull($transfer);
+
+        $this->actingAs($originStaff)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers/'.$transfer->id.'/receive', [
+                'receive_note' => 'Origin should not confirm',
+            ])
+            ->assertForbidden();
+
+        $unrelatedSheet = $this->makeJobSheet($location, $contact, $status, $admin);
+        $this->actingAs($destinationStaff)
+            ->get('/repair/job-sheet/'.$unrelatedSheet->id)
+            ->assertNotFound();
+
+        $this->actingAs($destinationStaff)
+            ->get('/repair/job-sheet/'.$jobSheet->id)
+            ->assertOk()
+            ->assertSee('btn_confirm_transfer_receive', false);
+
+        $this->actingAs($destinationStaff)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers/'.$transfer->id.'/receive', [
+                'receive_note' => 'Arrived at destination',
+            ])
+            ->assertRedirect();
+
+        $jobSheet->refresh();
+        $transfer->refresh();
+        $this->assertSame(DeviceTransfer::STATUS_RECEIVED, $transfer->status);
+        $this->assertSame((int) $secondLocation->id, (int) $jobSheet->current_location_id);
+        $this->assertSame((int) $destinationStaff->id, (int) $transfer->received_by);
+
+        $this->actingAs($destinationStaff)
+            ->get('/repair/job-sheet/'.$jobSheet->id)
+            ->assertOk();
+    }
+
+    public function test_external_receive_allowed_for_transfer_creator_not_other_staff(): void
+    {
+        $this->skipIfRepairModuleUnavailable();
+        [$location, $secondLocation, $contact, $status, $admin] = $this->fixtures();
+
+        $sender = $this->staffWith([
+            'job_sheet.view_assigned',
+            'job_sheet.edit',
+            'location.'.$location->id,
+        ]);
+        $otherStaff = $this->staffWith([
+            'job_sheet.view_assigned',
+            'job_sheet.edit',
+            'location.'.($secondLocation?->id ?? $location->id),
+        ]);
+
+        $external = ExternalLocation::create([
+            'business_id' => self::BUSINESS_ID,
+            'name' => 'External Confirm Lab '.uniqid(),
+            'is_active' => true,
+            'created_by' => $admin->id,
+        ]);
+
+        $jobSheet = $this->makeJobSheet($location, $contact, $status, $admin);
+        $jobSheet->service_staff = $sender->id;
+        $jobSheet->save();
+
+        $this->actingAs($sender)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers', [
+                'to_type' => 'external',
+                'to_external_location_id' => $external->id,
+            ])
+            ->assertRedirect();
+
+        $transfer = DeviceTransfer::where('job_sheet_id', $jobSheet->id)->latest('id')->first();
+        $this->assertNotNull($transfer);
+        $this->assertSame((int) $sender->id, (int) $transfer->sent_by);
+
+        $jobSheet->service_staff = $otherStaff->id;
+        $jobSheet->save();
+
+        $this->actingAs($otherStaff)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers/'.$transfer->id.'/receive', [
+                'receive_note' => 'Other staff should not confirm external',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($sender)
+            ->post('/repair/job-sheet/'.$jobSheet->id.'/transfers/'.$transfer->id.'/receive', [
+                'receive_note' => 'Partner confirmed',
+                'external_confirmed_by' => 'Lab tech',
+            ])
+            ->assertRedirect();
+
+        $jobSheet->refresh();
+        $transfer->refresh();
+        $this->assertSame(DeviceTransfer::STATUS_RECEIVED, $transfer->status);
+        $this->assertSame((int) $sender->id, (int) $transfer->received_by);
+        $this->assertSame((int) $external->id, (int) $jobSheet->current_external_location_id);
     }
 }
