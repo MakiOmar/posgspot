@@ -174,6 +174,10 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::post('/storefront/settings', [\App\Http\Controllers\StorefrontSettingController::class, 'update'])->name('storefront.settings.update');
     Route::get('/storefront/settings/export', [\App\Http\Controllers\StorefrontSettingController::class, 'export'])->name('storefront.settings.export');
     Route::post('/storefront/settings/import', [\App\Http\Controllers\StorefrontSettingController::class, 'import'])->name('storefront.settings.import');
+    Route::get('/storefront/settings/zero-online-stock/preview', [\App\Http\Controllers\StorefrontSettingController::class, 'previewZeroOnlineStock'])
+        ->name('storefront.settings.zero-online-stock.preview');
+    Route::post('/storefront/settings/zero-online-stock', [\App\Http\Controllers\StorefrontSettingController::class, 'zeroOnlineStock'])
+        ->name('storefront.settings.zero-online-stock');
     Route::post('/storefront/settings/test-email', [\App\Http\Controllers\StorefrontSettingController::class, 'sendTestEmail'])
         ->middleware('throttle:10,1')
         ->name('storefront.settings.test-email');

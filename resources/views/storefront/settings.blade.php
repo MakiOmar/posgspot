@@ -26,6 +26,11 @@
             <button type="button" class="btn btn-default btn-sm" data-toggle="modal" data-target="#storefront_settings_import_modal">
                 <i class="fa fa-upload"></i> Import storefront
             </button>
+            @can('purchase.create')
+                <button type="button" class="btn btn-danger btn-sm" data-toggle="modal" data-target="#storefront_zero_online_stock_modal">
+                    <i class="fa fa-ban"></i> Zero Online stock
+                </button>
+            @endcan
         </div>
     </div>
 
@@ -61,6 +66,47 @@
             </div>
         </div>
     </div>
+
+    {{-- Zero Online stock (outside main form so nested forms are avoided) --}}
+    @can('purchase.create')
+    <div class="modal fade" id="storefront_zero_online_stock_modal" tabindex="-1" role="dialog" aria-labelledby="storefront_zero_online_stock_label">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                {!! Form::open(['url' => route('storefront.settings.zero-online-stock'), 'method' => 'post', 'id' => 'storefront_zero_online_stock_form']) !!}
+                <div class="modal-header">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                    <h4 class="modal-title" id="storefront_zero_online_stock_label">Zero Online stock</h4>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        This sets POS stock at the <strong>Online</strong> location to <strong>0</strong> for every product currently listed on the storefront.
+                        Branch stock stays as it is. Listed products remain on the shop and show as out of stock when Online was their only selling qty.
+                    </p>
+                    <p class="text-muted">
+                        The run writes stock adjustments, and first aligns screen qty to sellable lots when those two numbers differ.
+                        Take a database backup before continuing. Undo is deleting those stock adjustments.
+                    </p>
+                    <div id="storefront_zero_online_stock_preview" class="well well-sm">Loading preview…</div>
+                    <div class="checkbox">
+                        <label>
+                            {!! Form::checkbox('backup_confirmed', 1, false, ['id' => 'storefront_zero_online_stock_backup']) !!}
+                            I have a current database backup
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        {!! Form::label('confirm', 'Type ZERO ONLINE STOCK to confirm') !!}
+                        {!! Form::text('confirm', null, ['class' => 'form-control', 'id' => 'storefront_zero_online_stock_confirm', 'autocomplete' => 'off']) !!}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" id="storefront_zero_online_stock_submit" disabled>Zero Online stock</button>
+                </div>
+                {!! Form::close() !!}
+            </div>
+        </div>
+    </div>
+    @endcan
 
     {!! Form::open(['url' => action([\App\Http\Controllers\StorefrontSettingController::class, 'update']), 'method' => 'post', 'id' => 'storefront_settings_form', 'files' => true]) !!}
 
@@ -144,6 +190,13 @@
                     {!! Form::label('selling_location_ids', 'Selling locations *') !!}
                     {!! Form::select('selling_location_ids[]', $locations->pluck('name', 'id'), $settings['selling_location_ids'] ?? [], ['class' => 'form-control select2', 'multiple' => true, 'style' => 'width:100%']) !!}
                 </div>
+
+                @can('purchase.create')
+                    <div class="alert alert-warning">
+                        To mark every listed product out of stock online, use <strong>Zero Online stock</strong> at the top of this page.
+                        That writes Online-location qty to 0 and leaves other branches unchanged.
+                    </div>
+                @endcan
 
                 <div class="form-group">
                     {!! Form::label('default_fulfillment_location_id', 'Default fulfillment location') !!}
@@ -1617,6 +1670,61 @@
 <script type="text/javascript">
     $(document).ready(function () {
         $('.select2').select2();
+
+        var zeroOnlinePreviewUrl = @json(route('storefront.settings.zero-online-stock.preview'));
+        var zeroOnlinePhrase = 'ZERO ONLINE STOCK';
+
+        function syncZeroOnlineSubmit() {
+            var ready = $('#storefront_zero_online_stock_backup').is(':checked')
+                && $.trim($('#storefront_zero_online_stock_confirm').val()) === zeroOnlinePhrase
+                && $('#storefront_zero_online_stock_preview').data('ready') === 1;
+            $('#storefront_zero_online_stock_submit').prop('disabled', !ready);
+        }
+
+        function renderZeroOnlinePreview(data) {
+            var html = '<p><strong>Online location:</strong> ' + $('<div>').text(data.online_location_name).html() + '</p>';
+            html += '<p><strong>Listed products:</strong> ' + data.listed_product_count + '</p>';
+            html += '<p><strong>Online screen qty:</strong> ' + data.online_vld_units + '</p>';
+            html += '<p><strong>Online sellable qty:</strong> ' + data.online_sellable_units + '</p>';
+            html += '<p><strong>Variations to adjust:</strong> ' + data.adjust_variation_count + '</p>';
+            if (data.align_variation_count > 0) {
+                html += '<p><strong>Variations to align first:</strong> ' + data.align_variation_count + '</p>';
+            }
+            if (!data.online_is_selling_location) {
+                html += '<p class="text-danger">Online is not a storefront selling location, so shop qty will not change.</p>';
+            }
+            if (data.other_selling_location_names && data.other_selling_location_names.length) {
+                html += '<p class="text-danger">Selling qty also comes from ' + $('<div>').text(data.other_selling_location_names.join(', ')).html()
+                    + '. Those branches keep their stock, so some products can stay in stock on the shop. Remaining other-location qty: '
+                    + data.other_selling_vld_units + '.</p>';
+            }
+            if (data.untracked_listed_count > 0) {
+                html += '<p class="text-warning">' + data.untracked_listed_count + ' listed products do not manage stock and stay available online.</p>';
+            }
+            $('#storefront_zero_online_stock_preview').html(html).data('ready', 1);
+            syncZeroOnlineSubmit();
+        }
+
+        $('#storefront_zero_online_stock_modal').on('show.bs.modal', function () {
+            $('#storefront_zero_online_stock_preview').html('Loading preview…').data('ready', 0);
+            $('#storefront_zero_online_stock_submit').prop('disabled', true);
+            $.getJSON(zeroOnlinePreviewUrl)
+                .done(function (res) {
+                    if (!res.success) {
+                        $('#storefront_zero_online_stock_preview').html($('<div>').text(res.msg || 'Could not load preview.').html());
+                        return;
+                    }
+                    renderZeroOnlinePreview(res.data);
+                })
+                .fail(function (xhr) {
+                    var msg = (xhr.responseJSON && xhr.responseJSON.msg) ? xhr.responseJSON.msg : 'Could not load preview.';
+                    $('#storefront_zero_online_stock_preview').html($('<div>').text(msg).html());
+                });
+        });
+        $('#storefront_zero_online_stock_backup, #storefront_zero_online_stock_confirm').on('change input', syncZeroOnlineSubmit);
+        $('#storefront_zero_online_stock_form').on('submit', function () {
+            $('#storefront_zero_online_stock_submit').prop('disabled', true);
+        });
 
         // COD allowlist: search business customers; typing a full address also allows not-yet-registered emails.
         $('.js-cod-allowed-emails').each(function () {

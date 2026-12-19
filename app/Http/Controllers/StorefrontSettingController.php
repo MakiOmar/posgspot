@@ -9,13 +9,16 @@ use App\Services\Storefront\Homepage\SectionTypeRegistry;
 use App\Services\Storefront\StorefrontBundleService;
 use App\Http\Requests\Storefront\SearchCodCustomerEmailsRequest;
 use App\Http\Requests\Storefront\SendStorefrontTestEmailRequest;
+use App\Http\Requests\Storefront\ZeroOnlineStorefrontStockRequest;
 use App\Services\Storefront\CustomerEmailSearchService;
 use App\Services\Storefront\StorefrontMailService;
 use App\Services\Storefront\StorefrontMediaLibraryService;
 use App\Services\Storefront\StorefrontSettingService;
+use App\Services\Storefront\ZeroOnlineStorefrontStockService;
 use App\Utils\Util;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 /**
  * Back-office settings for the public storefront (selling locations, COD, shipping, etc.).
@@ -28,7 +31,8 @@ class StorefrontSettingController extends Controller
         private HomepageSectionService $homepageSections,
         private SectionTypeRegistry $sectionTypes,
         private Util $commonUtil,
-        private StorefrontMailService $mail
+        private StorefrontMailService $mail,
+        private ZeroOnlineStorefrontStockService $zeroOnlineStock
     ) {
     }
 
@@ -74,6 +78,62 @@ class StorefrontSettingController extends Controller
             'homepage_categories',
             'notify_recipients'
         ));
+    }
+
+    /**
+     * Preview Online-location stock for products currently listed on the storefront.
+     */
+    public function previewZeroOnlineStock(Request $request)
+    {
+        if (! auth()->user()->can('storefront.settings') || ! auth()->user()->can('purchase.create')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $business_id = (int) $request->session()->get('user.business_id');
+
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->zeroOnlineStock->preview($business_id),
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'msg' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Zero Online-location POS stock for every product currently listed on the storefront.
+     */
+    public function zeroOnlineStock(ZeroOnlineStorefrontStockRequest $request)
+    {
+        $business_id = (int) $request->session()->get('user.business_id');
+        $user_id = (int) $request->session()->get('user.id');
+
+        try {
+            set_time_limit(300);
+            $result = $this->zeroOnlineStock->execute($business_id, $user_id);
+            $after = $result['preview_after'];
+            $msg = 'Online stock zeroed for storefront-listed products. Adjusted '
+                .$result['adjusted_variations'].' variation(s)';
+            if ($result['stock_adjustment_ids'] !== []) {
+                $msg .= ' in stock adjustment #'.implode(', #', $result['stock_adjustment_ids']);
+            }
+            $msg .= '. Remaining Online screen qty: '.$after['online_vld_units'].'.';
+            if ((float) $after['other_selling_vld_units'] > 0) {
+                $msg .= ' Other selling locations still have qty '.$after['other_selling_vld_units'].', so some products can stay in stock on the shop.';
+            }
+
+            return redirect()
+                ->route('storefront.settings.edit')
+                ->with('status', ['success' => 1, 'msg' => $msg]);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('storefront.settings.edit')
+                ->with('status', ['success' => 0, 'msg' => $e->getMessage()]);
+        }
     }
 
     /**
