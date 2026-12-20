@@ -417,6 +417,8 @@ class SellReturnController extends Controller
                                             $sell_return->return_parent_id)
                                     ->get();
 
+                $return_parent_id = ! empty($sell_return) ? $sell_return->return_parent_id : null;
+
                 if (! empty($sell_return)) {
                     $transaction_payments = $sell_return->payment_lines;
 
@@ -443,6 +445,16 @@ class SellReturnController extends Controller
                 }
 
                 DB::commit();
+
+                if (! empty($return_parent_id) && $this->moduleUtil->isModuleInstalled('InstallmentCredit')) {
+                    try {
+                        (new \Modules\InstallmentCredit\Utils\InstallmentCreditUtil())
+                            ->syncReceivablesForSellId($return_parent_id);
+                    } catch (\Throwable $e) {
+                        \Log::error('InstallmentCredit sell return delete sync: '.$e->getMessage());
+                    }
+                }
+
                 $output = ['success' => 1,
                     'msg' => __('lang_v1.success'),
                 ];

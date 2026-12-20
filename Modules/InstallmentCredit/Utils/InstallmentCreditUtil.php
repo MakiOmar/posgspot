@@ -151,7 +151,7 @@ class InstallmentCreditUtil
             }
         }
 
-        return InstallmentReceivable::create([
+        $recv = InstallmentReceivable::create([
             'business_id' => $business_id,
             'location_id' => $location_id,
             'company_id' => $company->id,
@@ -160,12 +160,20 @@ class InstallmentCreditUtil
             'invoice_date' => $invoice_date,
             'due_date' => $due_date,
             'due_amount' => $due_amount,
+            'original_due_amount' => $due_amount,
             'booked_settled_amount' => 0,
             'actual_received_amount' => $actual_received,
             'status' => 'pending',
             'notes' => $input['notes'] ?? ($mark_imported ? 'Imported' : 'Manual entry'),
             'is_imported' => $mark_imported ? 1 : 0,
         ]);
+
+        if (! empty($transaction_id)) {
+            $this->applyPaidSellReturnsForSell($transaction_id);
+            $recv->refresh();
+        }
+
+        return $recv;
     }
 
     public function resolveLocationId($business_id, $branch_name)
@@ -293,6 +301,7 @@ class InstallmentCreditUtil
             $was_cancelled = $existing->status === 'cancelled';
             $existing->transaction_payment_id = $payment->id;
             $existing->due_amount = $due_amount;
+            $existing->original_due_amount = $due_amount;
             $existing->invoice_no = $transaction->invoice_no;
             $existing->location_id = $transaction->location_id;
             $existing->invoice_date = $invoice_date;
@@ -318,6 +327,7 @@ class InstallmentCreditUtil
             'invoice_date' => $invoice_date,
             'due_date' => $due_date,
             'due_amount' => $due_amount,
+            'original_due_amount' => $due_amount,
             'booked_settled_amount' => 0,
             'actual_received_amount' => 0,
             'status' => 'pending',
@@ -390,7 +400,213 @@ class InstallmentCreditUtil
             $recv->save();
         }
 
+        $this->applyPaidSellReturnsForSell($transaction->fresh(['payment_lines']));
+
         return $synced;
+    }
+
+    /**
+     * Reconcile the parent sale after a sell return is paid, edited, unpaid, or deleted.
+     */
+    public function syncReceivablesForSellReturn($sellReturn): void
+    {
+        if (! $this->isInstalled() || empty($sellReturn)) {
+            return;
+        }
+
+        if (is_numeric($sellReturn)) {
+            $sellReturn = Transaction::find($sellReturn);
+        }
+
+        if (empty($sellReturn) || $sellReturn->type !== 'sell_return' || empty($sellReturn->return_parent_id)) {
+            return;
+        }
+
+        $this->syncReceivablesForSellId($sellReturn->return_parent_id);
+    }
+
+    public function syncReceivablesForSellId($sellId): void
+    {
+        if (! $this->isInstalled() || empty($sellId)) {
+            return;
+        }
+
+        $sell = Transaction::with('payment_lines')->find($sellId);
+        if ($sell) {
+            $this->syncReceivablesForSellTransaction($sell);
+        }
+    }
+
+    /**
+     * Paid sell returns cancel a fully returned sale's pending receivables.
+     * A partial paid return reduces a receivable only when the refund used that company's method.
+     */
+    public function applyPaidSellReturnsForSell($transaction): void
+    {
+        if (! $this->isInstalled()) {
+            return;
+        }
+
+        if (! is_object($transaction)) {
+            $transaction = Transaction::find($transaction);
+        }
+
+        if (empty($transaction) || $transaction->type !== 'sell') {
+            return;
+        }
+
+        $receivables = InstallmentReceivable::with('company')
+            ->where('business_id', $transaction->business_id)
+            ->where('transaction_id', $transaction->id)
+            ->whereIn('status', ['pending', 'cancelled'])
+            ->orderBy('id')
+            ->get();
+
+        if ($receivables->isEmpty()) {
+            return;
+        }
+
+        $transaction->loadMissing('payment_lines');
+        $activePaymentIds = $transaction->payment_lines
+            ->filter(fn ($payment) => empty($payment->is_return))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $adjustable = $receivables->filter(function ($recv) use ($activePaymentIds) {
+            if ($recv->status === 'pending') {
+                return true;
+            }
+
+            // Revive only rows cancelled by a previous return adjustment, not by a deleted payment.
+            return ! empty($recv->transaction_payment_id)
+                && in_array((int) $recv->transaction_payment_id, $activePaymentIds, true);
+        })->values();
+
+        if ($adjustable->isEmpty()) {
+            return;
+        }
+
+        $paidReturns = Transaction::where('business_id', $transaction->business_id)
+            ->where('type', 'sell_return')
+            ->where('return_parent_id', $transaction->id)
+            ->where('status', 'final')
+            ->where('payment_status', 'paid')
+            ->with('payment_lines')
+            ->get();
+
+        $fullReturn = $paidReturns->isNotEmpty() && $this->sellIsFullyReturned($transaction);
+        $refundByMethod = $this->paidSellReturnRefundsByMethod($paidReturns);
+
+        $remainingRefund = $refundByMethod;
+        foreach ($adjustable as $recv) {
+            $original = $this->originalDueAmount($recv, $transaction);
+            $booked = (float) $recv->booked_settled_amount;
+            $method = (string) optional($recv->company)->payment_method_key;
+            $reduction = 0.0;
+
+            if ($fullReturn) {
+                $reduction = max(0, $original - $booked);
+            } elseif ($method !== '' && ! empty($remainingRefund[$method])) {
+                $reducible = max(0, $original - $booked);
+                $reduction = min($reducible, (float) $remainingRefund[$method]);
+                $remainingRefund[$method] = (float) $remainingRefund[$method] - $reduction;
+            }
+
+            $targetDue = max($booked, $original - $reduction);
+            $this->writeReturnAdjustedReceivable($recv, $original, $targetDue, $reduction > 0.0001);
+        }
+    }
+
+    protected function sellIsFullyReturned(Transaction $transaction): bool
+    {
+        $lines = DB::table('transaction_sell_lines')
+            ->where('transaction_id', $transaction->id)
+            ->get(['quantity', 'quantity_returned', 'parent_sell_line_id']);
+
+        if ($lines->isEmpty()) {
+            return false;
+        }
+
+        $parents = $lines->filter(fn ($line) => empty($line->parent_sell_line_id));
+        if ($parents->isEmpty()) {
+            $parents = $lines;
+        }
+
+        foreach ($parents as $line) {
+            if ((float) $line->quantity_returned + 0.0001 < (float) $line->quantity) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Transaction>  $paidReturns
+     * @return array<string, float>
+     */
+    protected function paidSellReturnRefundsByMethod($paidReturns): array
+    {
+        $refunds = [];
+        foreach ($paidReturns as $sellReturn) {
+            foreach ($sellReturn->payment_lines as $payment) {
+                if (! empty($payment->is_return)) {
+                    continue;
+                }
+                if (! empty($payment->payment_line_status) && $payment->payment_line_status !== 'completed') {
+                    continue;
+                }
+                $method = (string) $payment->method;
+                if ($method === '') {
+                    continue;
+                }
+                $refunds[$method] = ($refunds[$method] ?? 0) + (float) $payment->amount;
+            }
+        }
+
+        return $refunds;
+    }
+
+    protected function originalDueAmount(InstallmentReceivable $recv, Transaction $transaction): float
+    {
+        if (! empty($recv->transaction_payment_id)) {
+            $payment = $transaction->payment_lines->first(
+                fn ($line) => (int) $line->id === (int) $recv->transaction_payment_id
+            );
+            if ($payment && empty($payment->is_return)) {
+                return (float) $payment->amount;
+            }
+        }
+
+        if ($recv->original_due_amount !== null && (float) $recv->original_due_amount > 0) {
+            return (float) $recv->original_due_amount;
+        }
+
+        return (float) $recv->due_amount;
+    }
+
+    protected function writeReturnAdjustedReceivable(InstallmentReceivable $recv, float $original, float $targetDue, bool $adjusted): void
+    {
+        $booked = (float) $recv->booked_settled_amount;
+        $recv->original_due_amount = $original;
+
+        if ($adjusted && $targetDue <= $booked + 0.0001) {
+            $recv->due_amount = $booked > 0.0001 ? $booked : $original;
+            if ($booked > 0.0001) {
+                $recv->status = 'settled';
+                $recv->settled_on = $recv->settled_on ?: now();
+            } else {
+                $recv->status = 'cancelled';
+                $recv->settled_on = null;
+            }
+        } else {
+            $recv->due_amount = $targetDue;
+            $recv->status = 'pending';
+            $recv->settled_on = null;
+        }
+
+        $recv->save();
     }
 
     /**
@@ -443,6 +659,11 @@ class InstallmentCreditUtil
 
         if (empty($receivables)) {
             throw new \Exception(__('installmentcredit::lang.ids_import_no_bnpl_payment', ['invoice' => $invoice_no]));
+        }
+
+        $this->applyPaidSellReturnsForSell($transaction);
+        foreach ($receivables as $i => $recv) {
+            $receivables[$i] = $recv->fresh();
         }
 
         // Optional actual_received is reference-only; apply only when a single receivable was produced.

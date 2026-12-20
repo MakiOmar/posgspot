@@ -4,6 +4,7 @@
 @section('content')
 <section class="content-header">
     <h1 class="tw-text-xl md:tw-text-3xl tw-font-bold tw-text-black">@lang('installmentcredit::lang.pending_receivables')</h1>
+    <p class="text-muted">@lang('installmentcredit::lang.pending_return_help')</p>
 </section>
 <section class="content">
     @component('components.filters', ['title' => __('report.filters')])

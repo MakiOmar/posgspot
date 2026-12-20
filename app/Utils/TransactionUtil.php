@@ -6349,6 +6349,17 @@ class TransactionUtil extends Util
             }
         }
 
+        // Quantities are saved after payment-status hooks, so reconcile installment receivables here.
+        try {
+            $moduleUtil = new ModuleUtil();
+            if ($moduleUtil->isModuleInstalled('InstallmentCredit')) {
+                (new \Modules\InstallmentCredit\Utils\InstallmentCreditUtil())
+                    ->syncReceivablesForSellReturn($sell_return->fresh());
+            }
+        } catch (\Throwable $e) {
+            \Log::error('InstallmentCredit syncReceivablesForSellReturn: '.$e->getMessage());
+        }
+
         return $sell_return;
     }
 

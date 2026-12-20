@@ -17,6 +17,7 @@ return [
     'fee_fixed' => 'Fee Fixed',
     'is_active' => 'Active',
     'pending_receivables' => 'Pending Receivables',
+    'pending_return_help' => 'A paid sell return cancels the pending receivable when every sold item is returned. A partial paid return reduces the receivable only when the refund uses the same installment method.',
     'add_pending' => 'Add Pending Receivable',
     'due_date_auto' => 'Auto from invoice + settlement days if empty (period starts the day after the invoice)',
     'company_required' => 'Installment company is required.',

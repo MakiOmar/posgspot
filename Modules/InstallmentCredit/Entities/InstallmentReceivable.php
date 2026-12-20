@@ -17,6 +17,7 @@ class InstallmentReceivable extends Model
         'due_date' => 'date',
         'settled_on' => 'datetime',
         'due_amount' => 'float',
+        'original_due_amount' => 'float',
         'booked_settled_amount' => 'float',
         'actual_received_amount' => 'float',
         'is_imported' => 'boolean',

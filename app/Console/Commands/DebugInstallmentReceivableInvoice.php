@@ -186,6 +186,32 @@ class DebugInstallmentReceivableInvoice extends Command
         }
 
         $this->line('');
+        $this->comment('Sell returns for this invoice:');
+        $sellReturns = Transaction::where('type', 'sell_return')
+            ->where('return_parent_id', $tx->id)
+            ->orderBy('id')
+            ->get(['id', 'invoice_no', 'status', 'payment_status', 'final_total', 'transaction_date']);
+        if ($sellReturns->isEmpty()) {
+            $this->line('  (none)');
+        } else {
+            $this->table(
+                ['id', 'invoice_no', 'status', 'payment_status', 'final_total', 'date'],
+                $sellReturns->map(fn ($row) => [
+                    $row->id,
+                    $row->invoice_no,
+                    $row->status,
+                    $row->payment_status,
+                    $row->final_total,
+                    (string) $row->transaction_date,
+                ])->all()
+            );
+            $paidFullReturn = $sellReturns->contains(fn ($row) => $row->status === 'final' && $row->payment_status === 'paid');
+            if ($paidFullReturn) {
+                $this->line('Paid sell return present — pending receivables are cancelled on a full return, and reduced when a partial refund uses the same installment method.');
+            }
+        }
+
+        $this->line('');
         $this->comment('Receivables linked to this transaction_id (any status):');
         $receivables = InstallmentReceivable::with('company')
             ->where('business_id', $tx->business_id)
@@ -223,16 +249,23 @@ class DebugInstallmentReceivableInvoice extends Command
         $pending = $receivables->where('status', 'pending');
         $cancelled = $receivables->where('status', 'cancelled');
         $settled = $receivables->where('status', 'settled');
+        $paidReturns = Transaction::where('type', 'sell_return')
+            ->where('return_parent_id', $tx->id)
+            ->where('status', 'final')
+            ->where('payment_status', 'paid')
+            ->exists();
 
         if ($pending->isNotEmpty()) {
             $this->info('✓ Has pending receivable(s) — should appear on Pending Receivables list: '.$pending->pluck('id')->implode(', '));
+        } elseif ($paidReturns) {
+            $this->info('No pending receivable — paid sell return already cleared or reduced this invoice off the pending list.');
         } else {
             $this->error('✗ No pending receivable — will NOT appear on Pending Receivables list.');
         }
 
         $bnplCount = $bnplPayments->count();
         $pendingAuto = $pending->filter(fn ($r) => ! empty($r->transaction_payment_id));
-        if ($bnplCount > 0 && $pendingAuto->count() !== $bnplCount) {
+        if ($bnplCount > 0 && $pendingAuto->count() !== $bnplCount && ! ($paidReturns && $pending->isEmpty())) {
             $this->error(sprintf(
                 '✗ Count mismatch: %d BNPL payment line(s) but %d pending receivable(s) linked to a payment. Expected one pending row per BNPL line.',
                 $bnplCount,
@@ -253,12 +286,21 @@ class DebugInstallmentReceivableInvoice extends Command
                 $this->warn("Payment #{$p->id} linked to receivable #{$match->id} with status={$match->status}");
             }
             if ($match->status === 'pending' && abs((float) $match->due_amount - (float) $p->amount) > 0.0001) {
-                $this->error(sprintf(
-                    '✗ Amount mismatch payment #%d: receivable due_amount=%.4f vs payment amount=%.4f',
-                    $p->id,
-                    (float) $match->due_amount,
-                    (float) $p->amount
-                ));
+                if ($paidReturns && (float) $match->due_amount + 0.0001 < (float) $p->amount) {
+                    $this->info(sprintf(
+                        'Payment #%d due reduced by paid sell return: receivable %.4f vs payment %.4f',
+                        $p->id,
+                        (float) $match->due_amount,
+                        (float) $p->amount
+                    ));
+                } else {
+                    $this->error(sprintf(
+                        '✗ Amount mismatch payment #%d: receivable due_amount=%.4f vs payment amount=%.4f',
+                        $p->id,
+                        (float) $match->due_amount,
+                        (float) $p->amount
+                    ));
+                }
             }
         }
 

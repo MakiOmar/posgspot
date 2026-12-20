@@ -11,7 +11,18 @@ class CreateReceivableFromPayment
     {
         try {
             $util = new InstallmentCreditUtil();
-            $util->createReceivableFromPayment($event->transactionPayment);
+            $payment = $event->transactionPayment;
+            $transaction = ! empty($payment->transaction_id)
+                ? \App\Transaction::find($payment->transaction_id)
+                : null;
+
+            if (! empty($transaction) && $transaction->type === 'sell') {
+                $util->syncReceivablesForSellTransaction($transaction->fresh(['payment_lines']));
+
+                return;
+            }
+
+            $util->createReceivableFromPayment($payment, $transaction);
         } catch (\Throwable $e) {
             \Log::error('InstallmentCredit CreateReceivableFromPayment: '.$e->getMessage());
         }

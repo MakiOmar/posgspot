@@ -125,6 +125,26 @@ class DataController extends Controller
     }
 
     /**
+     * Paid sell returns cancel or reduce the parent sale's pending receivables.
+     */
+    public function after_payment_status_updated($data)
+    {
+        $transaction = $data['transaction'] ?? null;
+        if (empty($transaction) || $transaction->type !== 'sell_return' || empty($transaction->return_parent_id)) {
+            return false;
+        }
+
+        try {
+            (new \Modules\InstallmentCredit\Utils\InstallmentCreditUtil())
+                ->syncReceivablesForSellReturn($transaction);
+        } catch (\Throwable $e) {
+            \Log::error('InstallmentCredit after_payment_status_updated: '.$e->getMessage());
+        }
+
+        return true;
+    }
+
+    /**
      * Widget for home dashboard (when widget slots are enabled in the theme).
      */
     public function dashboard_widget()
