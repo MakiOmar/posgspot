@@ -49,11 +49,11 @@ class KbEscalationApiController extends Controller
         $user = $request->user();
         $this->assertCrmEnabled($user);
 
-        $term = trim((string) $request->query('q', ''));
+        $phone = trim((string) $request->query('phone', $request->query('q', '')));
         $contactId = (int) $request->query('id', 0);
         $category = EscalationCategory::normalize((string) $request->query('category', ''));
 
-        if ($term === '' && $contactId < 1) {
+        if ($phone === '' && $contactId < 1) {
             return response()->json(['data' => []]);
         }
 
@@ -69,11 +69,19 @@ class KbEscalationApiController extends Controller
         if ($contactId > 0) {
             $query->where('contacts.id', $contactId);
         } else {
-            $query->where(function ($inner) use ($term) {
-                $inner->where('contacts.name', 'like', '%'.$term.'%')
-                    ->orWhere('contacts.supplier_business_name', 'like', '%'.$term.'%')
-                    ->orWhere('contacts.mobile', 'like', '%'.$term.'%')
-                    ->orWhere('contacts.contact_id', 'like', '%'.$term.'%');
+            $digits = preg_replace('/\D+/', '', $phone) ?? '';
+            if (strlen($digits) < 3) {
+                return response()->json(['data' => []]);
+            }
+
+            $escapedPhone = addcslashes($phone, '%_\\');
+            $escapedDigits = addcslashes($digits, '%_\\');
+            $query->where(function ($inner) use ($escapedPhone, $escapedDigits) {
+                $inner->where('contacts.mobile', 'like', '%'.$escapedPhone.'%')
+                    ->orWhereRaw(
+                        "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(contacts.mobile, ' ', ''), '-', ''), '+', ''), '.', ''), '/', '') LIKE ?",
+                        ['%'.$escapedDigits.'%']
+                    );
             });
         }
 
@@ -90,15 +98,15 @@ class KbEscalationApiController extends Controller
             ->limit(20)
             ->get()
             ->map(function (Contact $contact) {
-                $label = $contact->supplier_business_name ?: $contact->name;
-                if (filled($contact->mobile)) {
-                    $label .= ' - '.$contact->mobile;
-                }
+                $name = (string) ($contact->supplier_business_name ?: $contact->name);
+                $mobile = (string) ($contact->mobile ?? '');
+                $label = $mobile !== '' ? $mobile.' - '.$name : $name;
 
                 return [
                     'id' => (int) $contact->id,
                     'name' => (string) $contact->name,
-                    'mobile' => (string) ($contact->mobile ?? ''),
+                    'party_name' => $name,
+                    'mobile' => $mobile,
                     'label' => $label,
                     'type' => (string) $contact->type,
                 ];

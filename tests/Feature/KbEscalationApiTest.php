@@ -106,6 +106,44 @@ class KbEscalationApiTest extends TestCase
         ])->getJson('/api/kb/v1/me')->assertOk();
     }
 
+    public function test_contacts_search_matches_mobile_not_contact_id(): void
+    {
+        $user = $this->staff();
+        $mobile = '0102679'.random_int(1000, 9999);
+        $customer = Contact::create([
+            'business_id' => $this->businessId,
+            'type' => 'customer',
+            'name' => 'Phone Search Customer',
+            'mobile' => $mobile,
+            'contact_status' => 'active',
+            'contact_id' => 'CO-KB'.random_int(100000, 999999),
+            'created_by' => $user->id,
+        ]);
+
+        Passport::actingAs($user, ['kb-escalations'], 'api');
+
+        $this->withHeader('X-KB-Caller', self::SECRET)
+            ->getJson('/api/kb/v1/contacts?phone='.$mobile.'&category=digital_accounts')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $customer->id,
+                'mobile' => $mobile,
+                'name' => 'Phone Search Customer',
+            ]);
+
+        $byIdAsPhone = $this->withHeader('X-KB-Caller', self::SECRET)
+            ->getJson('/api/kb/v1/contacts?phone='.$customer->id.'&category=digital_accounts')
+            ->assertOk();
+        if (! str_contains($mobile, (string) $customer->id)) {
+            $this->assertNull(collect($byIdAsPhone->json('data'))->firstWhere('id', $customer->id));
+        }
+
+        $this->withHeader('X-KB-Caller', self::SECRET)
+            ->getJson('/api/kb/v1/contacts?id='.$customer->id.'&category=digital_accounts')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $customer->id, 'mobile' => $mobile]);
+    }
+
     public function test_accounting_rejects_a_customer(): void
     {
         [$user, $location, $customer] = $this->readyStaff();
