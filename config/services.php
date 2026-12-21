@@ -98,4 +98,9 @@ return [
         'redirect' => env('FACEBOOK_REDIRECT_URI', rtrim((string) env('APP_URL', 'http://localhost'), '/').'/api/storefront/v1/auth/social/facebook/callback'),
     ],
 
+    'kb' => [
+        // Same value as KB POS_API_CALLER_SECRET. Sent as X-KB-Caller.
+        'caller_secret' => (string) env('KB_API_CALLER_SECRET', ''),
+    ],
+
 ];

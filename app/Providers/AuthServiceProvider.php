@@ -32,6 +32,7 @@ class AuthServiceProvider extends ServiceProvider
             'accounts-catalog' => 'Upsert Accounts catalog products',
             'contacts-read' => 'Read contact PII for the token business',
             'rewards' => 'Validate and redeem reward points',
+            'kb-escalations' => 'Look up CRM parties and create escalations from the knowledge base',
         ]);
 
         Passport::personalAccessTokensExpireIn(

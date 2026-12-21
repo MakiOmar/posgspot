@@ -92,6 +92,7 @@ set_kv kb/.env SESSION_SECURE_COOKIE true
 set_kv kb/.env TRUSTED_PROXIES "$TRUSTED"
 # Browser-reachable deep links (not Docker-internal hosts)
 set_kv kb/.env POS_BASE_URL "https://${POS}"
+set_kv kb/.env POS_API_BASE "http://pos:8080"
 set_kv kb/.env ACCOUNTS_BASE_URL "https://${ACC}"
 # Keep AI off until an operator sets OPENAI_API_KEY in kb/.env
 if ! grep -qE '^OPENAI_API_KEY=.+' kb/.env; then

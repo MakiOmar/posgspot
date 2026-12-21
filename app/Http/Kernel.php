@@ -78,5 +78,7 @@ class Kernel extends HttpKernel
         'storefront.sanctum' => \App\Http\Middleware\EnsureStorefrontSanctumContact::class,
         'scopes' => \Laravel\Passport\Http\Middleware\CheckScopes::class,
         'scope' => \Laravel\Passport\Http\Middleware\CheckForAnyScope::class,
+        'kb.caller' => \App\Http\Middleware\EnsureKbCaller::class,
+        'kb.staff' => \App\Http\Middleware\EnsureKbStaff::class,
     ];
 }

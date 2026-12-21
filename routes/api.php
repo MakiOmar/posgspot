@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AccountsApi;
 use App\Http\Controllers\Api\ApiTokenController;
+use App\Http\Controllers\Api\Kb\KbEscalationApiController;
+use App\Http\Controllers\Api\Kb\KbStaffAuthController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\SellPosController;
 use App\Http\Resources\ApiUserResource;
@@ -57,3 +59,17 @@ Route::middleware(['auth:api', 'scope:rewards'])->post(
     '/rewards/redeem',
     [SellPosController::class, 'redeemRewardPoints']
 )->name('rewards.redeem');
+
+Route::prefix('kb/v1')->middleware('kb.caller')->group(function () {
+    Route::post('/auth/token', [KbStaffAuthController::class, 'token'])
+        ->middleware('throttle:kb-staff-login');
+
+    Route::middleware(['auth:api', 'scope:kb-escalations', 'kb.staff', 'throttle:kb-api'])->group(function () {
+        Route::post('/auth/revoke', [KbStaffAuthController::class, 'revoke']);
+        Route::get('/me', [KbEscalationApiController::class, 'me']);
+        Route::get('/locations', [KbEscalationApiController::class, 'locations']);
+        Route::get('/contacts', [KbEscalationApiController::class, 'contacts']);
+        Route::get('/invoices', [KbEscalationApiController::class, 'invoices']);
+        Route::post('/escalations', [KbEscalationApiController::class, 'store']);
+    });
+});

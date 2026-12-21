@@ -67,6 +67,16 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->ip().'|'.$username);
         });
 
+        RateLimiter::for('kb-staff-login', function (Request $request) {
+            $username = strtolower(trim((string) $request->input('username', '')));
+
+            return Limit::perMinute(5)->by('kb-staff|'.$request->ip().'|'.$username);
+        });
+
+        RateLimiter::for('kb-api', function (Request $request) {
+            return Limit::perMinute(60)->by('kb-api|'.($request->user()?->id ?: $request->ip()));
+        });
+
         RateLimiter::for('pii-lookup', function (Request $request) {
             return Limit::perMinute(10)->by('pii|'.($request->user()?->id ?: $request->ip()));
         });
