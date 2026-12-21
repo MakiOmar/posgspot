@@ -9,7 +9,10 @@ use App\Services\Storefront\ProductReviewService;
 use App\Services\Storefront\StorefrontSettingService;
 use App\Transaction;
 use App\TransactionSellLine;
+use App\Unit;
+use App\Utils\ProductUtil;
 use App\Variation;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 /**
@@ -17,6 +20,8 @@ use Tests\TestCase;
  */
 class ProductReviewTest extends TestCase
 {
+    use DatabaseTransactions;
+
     protected int $businessId = 1;
 
     private function registerAndLogin(): array
@@ -59,11 +64,31 @@ class ProductReviewTest extends TestCase
         ]);
         \Illuminate\Support\Facades\Cache::flush();
 
-        return Product::where('business_id', $this->businessId)
-            ->where('is_inactive', 0)
-            ->where('not_for_selling', 0)
-            ->whereHas('product_locations', fn ($q) => $q->where('product_locations.location_id', $location->id))
-            ->first();
+        $unitId = Unit::where('business_id', $this->businessId)->value('id');
+        if (empty($unitId)) {
+            return null;
+        }
+
+        $sku = 'REVIEW-'.uniqid();
+        $product = Product::create([
+            'name' => 'Review fixture '.$sku,
+            'slug' => 'review-fixture-'.$sku,
+            'business_id' => $this->businessId,
+            'type' => 'single',
+            'unit_id' => $unitId,
+            'tax_type' => 'exclusive',
+            'enable_stock' => 0,
+            'alert_quantity' => 0,
+            'sku' => $sku,
+            'barcode_type' => 'C128',
+            'created_by' => 1,
+            'is_inactive' => 0,
+            'not_for_selling' => 0,
+        ]);
+        app(ProductUtil::class)->createSingleProductVariation($product, $sku, 100, 100, 0, 100, 100);
+        $product->product_locations()->sync([$location->id]);
+
+        return $product->fresh();
     }
 
     private function createFinalPurchase(int $contactId, Product $product): void

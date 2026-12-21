@@ -483,13 +483,23 @@ class GeideaPaymentTest extends TestCase
                 'state' => 'C',
                 'country' => 'EG',
             ],
-            'shipping_rate_id' => $this->firstShippingRateId($variationId, $locationId),
+            'shipping_rate_id' => $this->firstShippingRateId(
+                $variationId,
+                $locationId,
+                $shippingAddress ?? [
+                    'country' => 'EG',
+                    'state' => 'C',
+                ]
+            ),
         ], [
             'X-Content-Locale' => 'en',
         ]);
     }
 
-    private function firstShippingRateId(int $variationId, int $locationId): string
+    /**
+     * @param  array{country?:string,state?:string}  $destination
+     */
+    private function firstShippingRateId(int $variationId, int $locationId, array $destination = ['country' => 'EG', 'state' => 'C']): string
     {
         app(\App\Services\Storefront\Shipping\ShippingLegacyMigrator::class)
             ->ensureDefaultZones($this->businessId);
@@ -498,7 +508,10 @@ class GeideaPaymentTest extends TestCase
             $this->businessId,
             100,
             [['variation_id' => $variationId, 'quantity' => 1]],
-            ['country' => 'EG', 'state' => 'C'],
+            [
+                'country' => $destination['country'] ?? 'EG',
+                'state' => $destination['state'] ?? 'C',
+            ],
             null,
             $locationId,
             'en',

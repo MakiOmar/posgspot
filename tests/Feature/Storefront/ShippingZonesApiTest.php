@@ -75,7 +75,7 @@ class ShippingZonesApiTest extends TestCase
             $this->businessId,
             100,
             [],
-            ['country' => 'EG'],
+            ['country' => 'EG', 'state' => 'C'],
             null,
             null,
             'en',

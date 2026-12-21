@@ -288,6 +288,7 @@ class StorefrontCheckoutTest extends TestCase
         $first->assertCreated();
         $firstId = $first->json('data.id');
 
+        $payload['order_access_token'] = $first->json('data.order_access_token');
         $second = $this->postJson('/api/storefront/v1/checkout', $payload);
         $second->assertCreated()
             ->assertJsonPath('data.id', $firstId);

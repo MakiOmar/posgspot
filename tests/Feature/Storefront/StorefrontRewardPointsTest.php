@@ -28,7 +28,7 @@ class StorefrontRewardPointsTest extends TestCase
     private function registerAndLogin(): array
     {
         $email = 'rp_test_'.uniqid().'@example.com';
-        $mobile = '01'.random_int(100000000, 999999999);
+        $mobile = '+2010'.str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
 
         $this->postJson('/api/storefront/v1/auth/register', [
             'first_name' => 'Reward',

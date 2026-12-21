@@ -216,6 +216,8 @@ class CustomerAccountAuthTest extends TestCase
         $avatarUrl = $upload->json('data.avatar_url');
         $this->assertNotEmpty($avatarUrl);
 
+        $this->app['auth']->forgetGuards();
+
         $replace = $this->withHeader('Authorization', 'Bearer '.$token)
             ->post('/api/storefront/v1/account/profile/avatar', [
                 'avatar' => \Illuminate\Http\UploadedFile::fake()->image('me2.png', 80, 80),
@@ -230,12 +232,24 @@ class CustomerAccountAuthTest extends TestCase
             Contact::find((int) $register->json('data.contact.id'))->media()->count()
         );
 
+        $this->app['auth']->forgetGuards();
+
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->deleteJson('/api/storefront/v1/account/profile/avatar')
             ->assertOk()
             ->assertJsonPath('data.avatar_url', null);
 
-        $this->getJson('/api/storefront/v1/account/profile/avatar')
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)
+            ->getJson('/api/storefront/v1/account/profile')
+            ->assertOk()
+            ->assertJsonPath('data.avatar_url', null);
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+
+        $this->getJson('/api/storefront/v1/account/profile')
             ->assertUnauthorized();
     }
 

@@ -130,9 +130,12 @@ class CouponTest extends TestCase
             'password' => 'password123',
         ])->assertOk();
 
+        $contactId = (int) $login->json('data.contact.id');
+        Contact::where('id', $contactId)->update(['email_verified_at' => now()]);
+
         return [
             'token' => $login->json('data.token'),
-            'contact_id' => (int) $login->json('data.contact.id'),
+            'contact_id' => $contactId,
             'email' => $email,
         ];
     }
@@ -323,7 +326,8 @@ class CouponTest extends TestCase
             'shipping_rate_id' => $this->firstShippingRateId($fixtures['variation']->id, $fixtures['location']->id),
         ];
 
-        $this->withToken($session['token'])->postJson('/api/storefront/v1/checkout', $payload)->assertCreated();
+        $first = $this->withToken($session['token'])->postJson('/api/storefront/v1/checkout', $payload)->assertCreated();
+        $payload['order_access_token'] = $first->json('data.order_access_token');
         $this->withToken($session['token'])->postJson('/api/storefront/v1/checkout', $payload)->assertCreated();
 
         $transaction = Transaction::where('storefront_order_id', $payload['idempotency_key'])->first();
@@ -386,7 +390,10 @@ class CouponTest extends TestCase
         ])->assertOk();
 
         $contactId = (int) $login->json('data.contact.id');
-        Contact::where('id', $contactId)->update(['total_rp' => 500]);
+        Contact::where('id', $contactId)->update([
+            'total_rp' => 500,
+            'email_verified_at' => now(),
+        ]);
 
         $this->withToken($login->json('data.token'))
             ->postJson('/api/storefront/v1/checkout', [
