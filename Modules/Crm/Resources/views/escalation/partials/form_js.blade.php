@@ -54,11 +54,17 @@
             return $('#escalation_category').val() === 'accounting';
         }
 
+        function destroySelect2IfReady($el) {
+            if ($el.hasClass('select2-hidden-accessible')) {
+                $el.select2('destroy');
+            }
+        }
+
         function applyCategoryFields(clearParty) {
             var accounting = isAccountingCategory();
             $('#escalation_contact_label').text((accounting ? supplierLabel : customerLabel) + ':*');
             $('#escalation_invoice_label').text((accounting ? purchaseLabel : invoiceLabel) + ':');
-            $('#escalation_contact_id').select2('destroy');
+            destroySelect2IfReady($('#escalation_contact_id'));
             $('#escalation_contact_id').select2({
                 ajax: {
                     url: accounting ? supplierSearchUrl : customerSearchUrl,
@@ -108,7 +114,7 @@
             $('#escalation_transaction_id').val(null).trigger('change');
         });
 
-        $('#escalation_transaction_id').select2('destroy');
+        destroySelect2IfReady($('#escalation_transaction_id'));
         $('#escalation_transaction_id').select2({
             ajax: {
                 url: invoiceSearchUrl,

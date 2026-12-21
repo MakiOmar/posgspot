@@ -41,6 +41,9 @@ class CrmEscalationCategoryTest extends TestCase
         $response->assertSee('GS-DIG-004', false);
         $response->assertSee('name="kb_article_code"', false);
         $response->assertSee('value="digital_accounts"', false);
+        $response->assertSee("hasClass('select2-hidden-accessible')", false);
+        $response->assertDontSee("$('#escalation_contact_id').select2('destroy');", false);
+        $response->assertDontSee("$('#escalation_transaction_id').select2('destroy');", false);
         $this->assertTrue(
             EscalationSource::where('business_id', self::BUSINESS_ID)
                 ->where('name', 'Knowledge Base')
