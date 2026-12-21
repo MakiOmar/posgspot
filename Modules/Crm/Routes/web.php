@@ -56,6 +56,7 @@ Route::middleware('web', 'authh', 'auth', 'SetSessionData', 'language', 'timezon
     Route::post('mass-delete-call-log', [Modules\Crm\Http\Controllers\CallLogController::class, 'massDestroy']);
 
     Route::get('escalations/search-users', [Modules\Crm\Http\Controllers\EscalationController::class, 'searchUsers']);
+    Route::get('escalations/search-suppliers', [Modules\Crm\Http\Controllers\EscalationController::class, 'searchSuppliers']);
     Route::get('escalations/search-invoices', [Modules\Crm\Http\Controllers\EscalationController::class, 'searchInvoices']);
     Route::post('escalations/{id}/status', [Modules\Crm\Http\Controllers\EscalationController::class, 'updateStatus']);
     Route::resource('escalation-sources', Modules\Crm\Http\Controllers\EscalationSourceController::class)->except(['show']);

@@ -54,6 +54,12 @@
             </div>
             <div class="col-md-3">
                 <div class="form-group">
+                    {!! Form::label('filter_category', __('crm::lang.escalation_category') . ':') !!}
+                    {!! Form::select('filter_category', $categories, null, ['class' => 'form-control select2', 'style' => 'width:100%', 'id' => 'filter_category', 'placeholder' => __('messages.all')]) !!}
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="form-group">
                     {!! Form::label('filter_status', __('sale.status') . ':') !!}
                     {!! Form::select('filter_status', $statuses, null, ['class' => 'form-control select2', 'style' => 'width:100%', 'id' => 'filter_status', 'placeholder' => __('messages.all')]) !!}
                 </div>
@@ -84,6 +90,7 @@
                     <th>@lang('crm::lang.escalation_escalated_at')</th>
                     <th>@lang('contact.customer')</th>
                     <th>@lang('crm::lang.escalation_phone')</th>
+                    <th>@lang('crm::lang.escalation_category')</th>
                     <th>@lang('crm::lang.description')</th>
                     <th>@lang('crm::lang.escalation_taken_by')</th>
                     <th>@lang('business.business_location')</th>
@@ -132,6 +139,7 @@
                     d.auditor_id = $('#filter_auditor_id').val();
                     d.location_id = $('#filter_location_id').val();
                     d.source_id = $('#filter_source_id').val();
+                    d.category = $('#filter_category').val();
                     d.status = $('#filter_status').val();
                     d.callbacks_due = $('#filter_callbacks_due').is(':checked') ? 1 : 0;
                     if ($('#escalation_date_range').val()) {
@@ -145,6 +153,7 @@
                 { data: 'escalated_at', name: 'escalated_at' },
                 { data: 'customer', name: 'customer' },
                 { data: 'phone', name: 'phone' },
+                { data: 'category', name: 'category' },
                 { data: 'description', name: 'description' },
                 { data: 'source_name', name: 'source_name' },
                 { data: 'location_name', name: 'location_name' },
@@ -157,7 +166,7 @@
             ],
         });
 
-        $(document).on('change', '#filter_employee_id, #filter_observer_id, #filter_auditor_id, #filter_location_id, #filter_source_id, #filter_status, #filter_callbacks_due', function() {
+        $(document).on('change', '#filter_employee_id, #filter_observer_id, #filter_auditor_id, #filter_location_id, #filter_source_id, #filter_category, #filter_status, #filter_callbacks_due', function() {
             escalations_table.ajax.reload();
         });
 

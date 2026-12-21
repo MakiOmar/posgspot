@@ -2,9 +2,12 @@
 
 namespace Modules\Crm\Utils;
 
+use App\Contact;
+use App\Transaction;
 use Modules\Crm\Entities\Escalation;
 use Modules\Crm\Entities\EscalationSource;
 use Modules\Crm\Entities\EscalationStatusLog;
+use Modules\Crm\Support\EscalationCategory;
 
 class EscalationUtil extends CrmUtil
 {
@@ -31,6 +34,8 @@ class EscalationUtil extends CrmUtil
         return $this->generateReferenceNumber('crm_escalation', $ref_count, $business_id, 'ESC-');
     }
 
+    public const KNOWLEDGE_BASE_SOURCE = 'Knowledge Base';
+
     /**
      * Seed default escalation sources for a business if none exist.
      */
@@ -52,6 +57,138 @@ class EscalationUtil extends CrmUtil
                 'created_by' => $created_by,
             ]);
         }
+    }
+
+    /**
+     * Ensure the Knowledge Base channel exists for KB deep-link handoff.
+     */
+    public function ensureKnowledgeBaseSource($business_id, $created_by = null)
+    {
+        $created_by = $created_by ?? auth()->user()->id ?? 1;
+
+        return EscalationSource::firstOrCreate(
+            [
+                'business_id' => $business_id,
+                'name' => self::KNOWLEDGE_BASE_SOURCE,
+            ],
+            [
+                'is_active' => 1,
+                'created_by' => $created_by,
+            ]
+        );
+    }
+
+    /**
+     * Query values accepted from the knowledge-base escalate link.
+     *
+     * @return array{from_kb: bool, category: string|null, kb_article_code: string|null, kb_dept: string|null, source_id: int|null, description: string|null}
+     */
+    public function kbHandoffFromRequest($business_id): array
+    {
+        $fromKb = request()->query('source') === 'kb';
+        $category = request()->query('category');
+        $articleCode = $this->sanitizeKbValue(request()->query('article_code'), 40, '/^[A-Za-z0-9._-]+$/');
+        $dept = $this->sanitizeKbValue(request()->query('dept'), 100);
+
+        $handoff = [
+            'from_kb' => $fromKb,
+            'category' => null,
+            'kb_article_code' => $fromKb ? $articleCode : null,
+            'kb_dept' => $fromKb ? $dept : null,
+            'source_id' => null,
+            'description' => null,
+        ];
+
+        if (! $fromKb) {
+            return $handoff;
+        }
+
+        $handoff['category'] = EscalationCategory::normalize(is_string($category) ? $category : null);
+        $source = $this->ensureKnowledgeBaseSource($business_id);
+        $handoff['source_id'] = $source->id;
+
+        $lines = [];
+        if ($articleCode) {
+            $lines[] = 'Knowledge base article: '.$articleCode;
+        }
+        if ($dept) {
+            $lines[] = 'Department: '.$dept;
+        }
+        $handoff['description'] = $lines === [] ? null : implode("\n", $lines);
+
+        return $handoff;
+    }
+
+    /**
+     * Persistable KB reference fields from the create/edit form.
+     *
+     * @return array{kb_article_code: string|null, kb_dept: string|null}
+     */
+    public function kbFieldsFromInput(array $input): array
+    {
+        return [
+            'kb_article_code' => $this->sanitizeKbValue($input['kb_article_code'] ?? null, 40, '/^[A-Za-z0-9._-]+$/'),
+            'kb_dept' => $this->sanitizeKbValue($input['kb_dept'] ?? null, 100),
+        ];
+    }
+
+    /**
+     * @return string|null Error message when the contact or invoice does not match the category.
+     */
+    public function categoryPartyError($business_id, string $category, $contact_id, $transaction_id): ?string
+    {
+        $contact = Contact::where('business_id', $business_id)->find($contact_id);
+        if (! $contact) {
+            return __('crm::lang.escalation_contact_invalid');
+        }
+
+        $accounting = EscalationCategory::isAccounting($category);
+        $allowedTypes = $accounting ? ['supplier', 'both'] : ['customer', 'both'];
+        if (! in_array($contact->type, $allowedTypes, true)) {
+            return $accounting
+                ? __('crm::lang.escalation_accounting_requires_supplier')
+                : __('crm::lang.escalation_requires_customer');
+        }
+
+        if (empty($transaction_id)) {
+            return null;
+        }
+
+        $transaction = Transaction::where('business_id', $business_id)
+            ->where('contact_id', $contact->id)
+            ->find($transaction_id);
+
+        if (! $transaction) {
+            return __('crm::lang.escalation_invoice_invalid');
+        }
+
+        if ($accounting) {
+            if ($transaction->type !== 'purchase') {
+                return __('crm::lang.escalation_accounting_requires_purchase');
+            }
+        } elseif ($transaction->type !== 'sell' || $transaction->status !== 'final') {
+            return __('crm::lang.escalation_requires_sale');
+        }
+
+        return null;
+    }
+
+    private function sanitizeKbValue($value, int $max, ?string $pattern = null): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+        if ($value === '' || mb_strlen($value) > $max) {
+            return null;
+        }
+
+        if ($pattern !== null && ! preg_match($pattern, $value)) {
+            return null;
+        }
+
+        return $value;
     }
 
     /**

@@ -94,6 +94,7 @@ class SupportEscalationService
                 'phone' => $phone,
                 'escalated_at' => now(),
                 'description' => $description,
+                'category' => 'general',
                 'source_id' => $sourceId,
                 'location_id' => $locationId,
                 'transaction_id' => $transactionId,

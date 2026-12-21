@@ -14,6 +14,7 @@ use Illuminate\Routing\Controller;
 use Modules\Crm\Entities\Escalation;
 use Modules\Crm\Entities\EscalationSource;
 use Modules\Crm\Entities\EscalationStatusLog;
+use Modules\Crm\Support\EscalationCategory;
 use Modules\Crm\Utils\EscalationUtil;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -104,6 +105,7 @@ class EscalationController extends Controller
                     'src.name as source_name',
                     'bl.name as location_name',
                     't.invoice_no',
+                    't.ref_no',
                     DB::raw("CONCAT(COALESCE(emp.surname, ''), ' ', COALESCE(emp.first_name, ''), ' ', COALESCE(emp.last_name, '')) as employee_name"),
                     DB::raw("CONCAT(COALESCE(obs.surname, ''), ' ', COALESCE(obs.first_name, ''), ' ', COALESCE(obs.last_name, '')) as observer_name"),
                     DB::raw("CONCAT(COALESCE(aud.surname, ''), ' ', COALESCE(aud.first_name, ''), ' ', COALESCE(aud.last_name, '')) as auditor_name")
@@ -140,6 +142,10 @@ class EscalationController extends Controller
 
             if (! empty(request()->input('source_id'))) {
                 $query->where('crm_escalations.source_id', request()->input('source_id'));
+            }
+
+            if (! empty(request()->input('category')) && EscalationCategory::isValid(request()->input('category'))) {
+                $query->where('crm_escalations.category', request()->input('category'));
             }
 
             if (! empty(request()->input('status'))) {
@@ -179,6 +185,9 @@ class EscalationController extends Controller
 
                     return $statuses[$row->status] ?? $row->status;
                 })
+                ->editColumn('category', function ($row) {
+                    return EscalationCategory::label($row->category);
+                })
                 ->addColumn('action', function ($row) {
                     $html = '<div class="btn-group">';
                     $html .= '<a href="'.action([self::class, 'show'], [$row->id]).'" class="tw-dw-btn tw-dw-btn-xs tw-dw-btn-outline tw-dw-btn-info"><i class="fa fa-eye"></i></a>';
@@ -217,8 +226,14 @@ class EscalationController extends Controller
                 ->filterColumn('location_name', function ($query, $keyword) {
                     $query->where('bl.name', 'like', "%{$keyword}%");
                 })
+                ->editColumn('invoice_no', function ($row) {
+                    return $row->invoice_no ?: ($row->ref_no ?: '');
+                })
                 ->filterColumn('invoice_no', function ($query, $keyword) {
-                    $query->where('t.invoice_no', 'like', "%{$keyword}%");
+                    $query->where(function ($q) use ($keyword) {
+                        $q->where('t.invoice_no', 'like', "%{$keyword}%")
+                            ->orWhere('t.ref_no', 'like', "%{$keyword}%");
+                    });
                 })
                 ->make(true);
         }
@@ -229,9 +244,10 @@ class EscalationController extends Controller
         $sources = EscalationSource::forDropdown($business_id, false);
         $statuses = Escalation::statusDropdown(true);
         $users = User::forDropdown($business_id, false);
+        $categories = EscalationCategory::dropdown(true);
 
         return view('crm::escalation.index')
-            ->with(compact('locations', 'sources', 'statuses', 'users'));
+            ->with(compact('locations', 'sources', 'statuses', 'users', 'categories'));
     }
 
     /**
@@ -244,16 +260,35 @@ class EscalationController extends Controller
         $business_id = request()->session()->get('user.business_id');
         $this->escalationUtil->seedDefaultSources($business_id);
 
+        $kb_handoff = $this->escalationUtil->kbHandoffFromRequest($business_id);
+
         $locations = BusinessLocation::forDropdown($business_id);
         $sources = EscalationSource::forDropdown($business_id);
+        $categories = EscalationCategory::dropdown();
         $default_employee_id = auth()->user()->id;
         $default_escalated_at = $this->commonUtil->format_date(
             \Carbon\Carbon::now(config('app.timezone')),
             true
         );
+        $default_category = $kb_handoff['category'] ?? EscalationCategory::GENERAL;
+        $default_source_id = $kb_handoff['source_id'];
+        $default_description = $kb_handoff['description'];
+        $kb_article_code = $kb_handoff['kb_article_code'];
+        $kb_dept = $kb_handoff['kb_dept'];
 
         return view('crm::escalation.create')
-            ->with(compact('locations', 'sources', 'default_employee_id', 'default_escalated_at'));
+            ->with(compact(
+                'locations',
+                'sources',
+                'categories',
+                'default_employee_id',
+                'default_escalated_at',
+                'default_category',
+                'default_source_id',
+                'default_description',
+                'kb_article_code',
+                'kb_dept'
+            ));
     }
 
     /**
@@ -270,8 +305,26 @@ class EscalationController extends Controller
                 'employee_id', 'contact_id', 'phone', 'escalated_at', 'description',
                 'source_id', 'location_id', 'callback_at', 'transaction_id',
                 'comment', 'observer_id', 'observer_comment', 'auditor_id',
+                'category', 'kb_article_code', 'kb_dept',
             ]);
 
+            if (! EscalationCategory::isValid($input['category'] ?? null)) {
+                $output = ['success' => false, 'msg' => __('crm::lang.escalation_category_required')];
+
+                return redirect()->back()->withInput()->with('status', $output);
+            }
+
+            $partyError = $this->escalationUtil->categoryPartyError(
+                $business_id,
+                $input['category'],
+                $input['contact_id'] ?? null,
+                $input['transaction_id'] ?? null
+            );
+            if ($partyError) {
+                return redirect()->back()->withInput()->with('status', ['success' => false, 'msg' => $partyError]);
+            }
+
+            $input = array_merge($input, $this->escalationUtil->kbFieldsFromInput($input));
             $input['business_id'] = $business_id;
             $input['reference_no'] = $this->escalationUtil->generateReferenceNo($business_id);
             $input['created_by'] = auth()->user()->id;
@@ -361,13 +414,14 @@ class EscalationController extends Controller
 
         $locations = BusinessLocation::forDropdown($business_id);
         $sources = EscalationSource::forDropdown($business_id);
+        $categories = EscalationCategory::dropdown();
         $escalated_at_formatted = $this->commonUtil->format_date($escalation->escalated_at, true);
         $callback_at_formatted = ! empty($escalation->callback_at)
             ? $this->commonUtil->format_date($escalation->callback_at, true)
             : null;
 
         return view('crm::escalation.edit')
-            ->with(compact('escalation', 'locations', 'sources', 'escalated_at_formatted', 'callback_at_formatted'));
+            ->with(compact('escalation', 'locations', 'sources', 'categories', 'escalated_at_formatted', 'callback_at_formatted'));
     }
 
     /**
@@ -387,7 +441,24 @@ class EscalationController extends Controller
                 'employee_id', 'contact_id', 'phone', 'escalated_at', 'description',
                 'source_id', 'location_id', 'callback_at', 'transaction_id',
                 'comment', 'observer_id', 'observer_comment', 'auditor_id',
+                'category',
             ]);
+
+            if (! EscalationCategory::isValid($input['category'] ?? null)) {
+                $output = ['success' => false, 'msg' => __('crm::lang.escalation_category_required')];
+
+                return redirect()->back()->withInput()->with('status', $output);
+            }
+
+            $partyError = $this->escalationUtil->categoryPartyError(
+                $business_id,
+                $input['category'],
+                $input['contact_id'] ?? null,
+                $input['transaction_id'] ?? null
+            );
+            if ($partyError) {
+                return redirect()->back()->withInput()->with('status', ['success' => false, 'msg' => $partyError]);
+            }
 
             if (! auth()->user()->can('crm.escalation.assign_observer')) {
                 unset($input['observer_id']);
@@ -534,6 +605,46 @@ class EscalationController extends Controller
     }
 
     /**
+     * AJAX search suppliers for accounting escalations.
+     */
+    public function searchSuppliers()
+    {
+        $this->authorizeView();
+
+        if (! request()->ajax()) {
+            abort(404);
+        }
+
+        $term = request()->input('q', '');
+        if ($term === '') {
+            return response()->json([]);
+        }
+
+        $business_id = request()->session()->get('user.business_id');
+
+        $suppliers = Contact::where('contacts.business_id', $business_id)
+            ->active()
+            ->whereIn('contacts.type', ['supplier', 'both'])
+            ->where(function ($query) use ($term) {
+                $query->where('contacts.name', 'like', '%'.$term.'%')
+                    ->orWhere('supplier_business_name', 'like', '%'.$term.'%')
+                    ->orWhere('mobile', 'like', '%'.$term.'%')
+                    ->orWhere('contacts.contact_id', 'like', '%'.$term.'%');
+            })
+            ->select(
+                'contacts.id',
+                'contacts.name',
+                'contacts.mobile',
+                'contacts.supplier_business_name',
+                DB::raw("IF(contacts.supplier_business_name IS NULL OR contacts.supplier_business_name = '', contacts.name, CONCAT(contacts.supplier_business_name, ' - ', contacts.name)) as text")
+            )
+            ->limit(20)
+            ->get();
+
+        return response()->json($suppliers);
+    }
+
+    /**
      * AJAX search invoices for Select2.
      */
     public function searchInvoices()
@@ -548,10 +659,16 @@ class EscalationController extends Controller
         $contact_id = request()->input('contact_id');
 
         $business_id = request()->session()->get('user.business_id');
+        $accounting = EscalationCategory::isAccounting(request()->input('category'));
 
-        $query = Transaction::where('business_id', $business_id)
-            ->where('type', 'sell')
-            ->where('status', 'final');
+        $query = Transaction::where('business_id', $business_id);
+
+        if ($accounting) {
+            $query->where('type', 'purchase');
+        } else {
+            $query->where('type', 'sell')
+                ->where('status', 'final');
+        }
 
         $permitted_locations = auth()->user()->permitted_locations();
         if ($permitted_locations != 'all') {
@@ -563,21 +680,26 @@ class EscalationController extends Controller
         }
 
         if (! empty($term)) {
-            $query->where('invoice_no', 'like', '%'.$term.'%');
+            if ($accounting) {
+                $query->where('ref_no', 'like', '%'.$term.'%');
+            } else {
+                $query->where('invoice_no', 'like', '%'.$term.'%');
+            }
         }
 
-        $sells = $query->with('contact')
-            ->select('id', 'invoice_no', 'contact_id', 'final_total', 'transaction_date')
+        $rows = $query->with('contact')
+            ->select('id', 'invoice_no', 'ref_no', 'contact_id', 'final_total', 'transaction_date')
             ->orderBy('transaction_date', 'desc')
             ->limit(20)
             ->get();
 
         $results = [];
-        foreach ($sells as $sell) {
-            $contact_label = $sell->contact->name ?? '';
+        foreach ($rows as $row) {
+            $contact_label = $row->contact->supplier_business_name ?: ($row->contact->name ?? '');
+            $number = $accounting ? ($row->ref_no ?: $row->invoice_no) : $row->invoice_no;
             $results[] = [
-                'id' => $sell->id,
-                'text' => $sell->invoice_no.' - '.$contact_label,
+                'id' => $row->id,
+                'text' => $number.' - '.$contact_label,
             ];
         }
 

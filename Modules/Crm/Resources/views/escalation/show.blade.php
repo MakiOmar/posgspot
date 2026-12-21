@@ -27,13 +27,22 @@
                 <div class="row">
                     <div class="col-md-6">
                         <p><strong>@lang('crm::lang.escalation_reference_no'):</strong> {{ $escalation->reference_no }}</p>
+                        <p><strong>@lang('crm::lang.escalation_category'):</strong>
+                            {{ \Modules\Crm\Support\EscalationCategory::label($escalation->category) }}
+                        </p>
+                        @if(!empty($escalation->kb_article_code))
+                            <p><strong>@lang('crm::lang.escalation_kb_article'):</strong> {{ $escalation->kb_article_code }}</p>
+                        @endif
+                        @if(!empty($escalation->kb_dept))
+                            <p><strong>@lang('crm::lang.escalation_kb_dept'):</strong> {{ $escalation->kb_dept }}</p>
+                        @endif
                         <p><strong>@lang('sale.status'):</strong>
                             <span class="label label-info">{{ $statuses[$escalation->status] ?? $escalation->status }}</span>
                         </p>
                         <p><strong>@lang('crm::lang.escalation_employee'):</strong>
                             {{ trim(($escalation->employee->surname ?? '') . ' ' . ($escalation->employee->first_name ?? '') . ' ' . ($escalation->employee->last_name ?? '')) }}
                         </p>
-                        <p><strong>@lang('contact.customer'):</strong>
+                        <p><strong>{{ $escalation->category === 'accounting' ? __('crm::lang.escalation_trader') : __('contact.customer') }}:</strong>
                             @if(!empty($escalation->contact->supplier_business_name))
                                 {{ $escalation->contact->supplier_business_name }}<br>
                             @endif
@@ -52,7 +61,7 @@
                                 —
                             @endif
                         </p>
-                        <p><strong>@lang('crm::lang.escalation_invoice'):</strong> {{ $escalation->transaction->invoice_no ?? '—' }}</p>
+                        <p><strong>{{ $escalation->category === 'accounting' ? __('crm::lang.escalation_purchase_ref') : __('crm::lang.escalation_invoice') }}:</strong> {{ optional($escalation->transaction)->invoice_no ?: (optional($escalation->transaction)->ref_no ?: '—') }}</p>
                         <p><strong>@lang('crm::lang.escalation_observer'):</strong>
                             @if(!empty($escalation->observer))
                                 {{ trim($escalation->observer->surname . ' ' . $escalation->observer->first_name . ' ' . $escalation->observer->last_name) }}

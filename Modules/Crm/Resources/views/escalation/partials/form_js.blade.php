@@ -37,39 +37,70 @@
         initUserSelect('#escalation_observer_id', true);
         initUserSelect('#escalation_auditor_id', true);
 
-        $('#escalation_contact_id').select2({
-            ajax: {
-                url: '/contacts/customers',
-                dataType: 'json',
-                delay: 250,
-                data: function(params) {
-                    return { q: params.term || '' };
-                },
-                processResults: function(data) {
-                    return { results: data || [] };
-                },
-            },
-            minimumInputLength: 1,
+        // Static dropdowns only (avoid double-init on AJAX selects)
+        $('#source_id, #location_id, #escalation_category').select2({
             width: '100%',
             placeholder: '{{ __("messages.please_select") }}',
-            templateResult: function(data) {
-                if (!data.id) {
-                    return data.text;
-                }
-                var markup = '';
-                if (data.supplier_business_name) {
-                    markup += data.supplier_business_name + '<br>';
-                }
-                markup += data.text;
-                if (data.mobile) {
-                    markup += '<br>' + (typeof LANG !== 'undefined' ? LANG.mobile : 'Mobile') + ': ' + data.mobile;
-                }
-                return markup;
-            },
-            escapeMarkup: function(markup) {
-                return markup;
-            },
-        }).on('select2:select', function(e) {
+        });
+
+        var customerSearchUrl = '/contacts/customers';
+        var supplierSearchUrl = '{{ action([\Modules\Crm\Http\Controllers\EscalationController::class, "searchSuppliers"]) }}';
+        var customerLabel = @json(__('contact.customer'));
+        var supplierLabel = @json(__('crm::lang.escalation_trader'));
+        var invoiceLabel = @json(__('crm::lang.escalation_invoice'));
+        var purchaseLabel = @json(__('crm::lang.escalation_purchase_ref'));
+
+        function isAccountingCategory() {
+            return $('#escalation_category').val() === 'accounting';
+        }
+
+        function applyCategoryFields(clearParty) {
+            var accounting = isAccountingCategory();
+            $('#escalation_contact_label').text((accounting ? supplierLabel : customerLabel) + ':*');
+            $('#escalation_invoice_label').text((accounting ? purchaseLabel : invoiceLabel) + ':');
+            $('#escalation_contact_id').select2('destroy');
+            $('#escalation_contact_id').select2({
+                ajax: {
+                    url: accounting ? supplierSearchUrl : customerSearchUrl,
+                    dataType: 'json',
+                    delay: 250,
+                    data: function(params) {
+                        return { q: params.term || '' };
+                    },
+                    processResults: function(data) {
+                        return { results: data || [] };
+                    },
+                },
+                minimumInputLength: 1,
+                width: '100%',
+                placeholder: '{{ __("messages.please_select") }}',
+                templateResult: function(data) {
+                    if (!data.id) {
+                        return data.text;
+                    }
+                    var markup = '';
+                    if (data.supplier_business_name || data.business_name) {
+                        markup += (data.supplier_business_name || data.business_name) + '<br>';
+                    }
+                    markup += data.text || '';
+                    if (data.mobile) {
+                        markup += '<br>' + (typeof LANG !== 'undefined' ? LANG.mobile : 'Mobile') + ': ' + data.mobile;
+                    }
+                    return markup;
+                },
+                escapeMarkup: function(markup) {
+                    return markup;
+                },
+            });
+
+            if (clearParty) {
+                $('#escalation_contact_id').val(null).trigger('change');
+                $('#escalation_phone').val('');
+                $('#escalation_transaction_id').val(null).trigger('change');
+            }
+        }
+
+        $('#escalation_contact_id').on('select2:select', function(e) {
             var data = e.params.data;
             if (data.mobile) {
                 $('#escalation_phone').val(data.mobile);
@@ -77,6 +108,7 @@
             $('#escalation_transaction_id').val(null).trigger('change');
         });
 
+        $('#escalation_transaction_id').select2('destroy');
         $('#escalation_transaction_id').select2({
             ajax: {
                 url: invoiceSearchUrl,
@@ -85,7 +117,8 @@
                 data: function(params) {
                     return {
                         q: params.term || '',
-                        contact_id: $('#escalation_contact_id').val() || ''
+                        contact_id: $('#escalation_contact_id').val() || '',
+                        category: $('#escalation_category').val() || ''
                     };
                 },
                 processResults: function(data) {
@@ -103,10 +136,9 @@
             },
         });
 
-        // Static dropdowns only (avoid double-init on AJAX selects)
-        $('#source_id, #location_id').select2({
-            width: '100%',
-            placeholder: '{{ __("messages.please_select") }}',
+        applyCategoryFields(false);
+        $('#escalation_category').on('change', function() {
+            applyCategoryFields(true);
         });
     });
 </script>

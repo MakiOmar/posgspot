@@ -1,4 +1,25 @@
 {{-- Escalation form fields shared by create and edit --}}
+@php
+    $selected_category = !empty($escalation) ? $escalation->category : ($default_category ?? null);
+    $selected_source = !empty($escalation) ? $escalation->source_id : ($default_source_id ?? null);
+    $description_value = !empty($escalation) ? $escalation->description : ($default_description ?? null);
+    $kb_article_code_value = !empty($escalation) ? $escalation->kb_article_code : ($kb_article_code ?? null);
+    $kb_dept_value = !empty($escalation) ? $escalation->kb_dept : ($kb_dept ?? null);
+@endphp
+@if(!empty($kb_article_code_value))
+    <input type="hidden" name="kb_article_code" value="{{ $kb_article_code_value }}">
+@endif
+@if(!empty($kb_dept_value))
+    <input type="hidden" name="kb_dept" value="{{ $kb_dept_value }}">
+@endif
+<div class="row">
+    <div class="col-md-4">
+        <div class="form-group">
+            {!! Form::label('category', __('crm::lang.escalation_category') . ':*') !!}
+            {!! Form::select('category', $categories, $selected_category, ['class' => 'form-control', 'required', 'style' => 'width: 100%;', 'id' => 'escalation_category', 'placeholder' => __('messages.please_select')]) !!}
+        </div>
+    </div>
+</div>
 <div class="row">
     <div class="col-md-4">
         <div class="form-group">
@@ -14,7 +35,7 @@
     </div>
     <div class="col-md-4">
         <div class="form-group">
-            {!! Form::label('contact_id', __('contact.customer') . ':*') !!}
+            {!! Form::label('contact_id', __('contact.customer') . ':*', ['id' => 'escalation_contact_label']) !!}
             <select name="contact_id" id="escalation_contact_id" class="form-control" required style="width: 100%;">
                 @if(!empty($escalation) && !empty($escalation->contact))
                     <option value="{{ $escalation->contact_id }}" selected data-mobile="{{ $escalation->phone }}">{{ $escalation->contact->name }}</option>
@@ -40,7 +61,7 @@
     <div class="col-md-4">
         <div class="form-group">
             {!! Form::label('source_id', __('crm::lang.escalation_taken_by') . ':*') !!}
-            {!! Form::select('source_id', $sources, !empty($escalation) ? $escalation->source_id : null, ['class' => 'form-control', 'required', 'style' => 'width: 100%;', 'id' => 'source_id', 'placeholder' => __('messages.please_select')]) !!}
+            {!! Form::select('source_id', $sources, $selected_source, ['class' => 'form-control', 'required', 'style' => 'width: 100%;', 'id' => 'source_id', 'placeholder' => __('messages.please_select')]) !!}
         </div>
     </div>
     <div class="col-md-4">
@@ -55,7 +76,7 @@
     <div class="col-md-12">
         <div class="form-group">
             {!! Form::label('description', __('crm::lang.description') . ':*') !!}
-            {!! Form::textarea('description', !empty($escalation) ? $escalation->description : null, ['class' => 'form-control', 'required', 'rows' => 3]) !!}
+            {!! Form::textarea('description', $description_value, ['class' => 'form-control', 'required', 'rows' => 3]) !!}
         </div>
     </div>
 </div>
@@ -69,12 +90,12 @@
     </div>
     <div class="col-md-4">
         <div class="form-group">
-            {!! Form::label('transaction_id', __('crm::lang.escalation_invoice') . ':') !!}
+            {!! Form::label('transaction_id', __('crm::lang.escalation_invoice') . ':', ['id' => 'escalation_invoice_label']) !!}
             {{-- Empty option required for Select2 AJAX search to render properly --}}
             <select name="transaction_id" id="escalation_transaction_id" class="form-control escalation-invoice-select" style="width: 100%;">
                 <option value="">{{ __('messages.please_select') }}</option>
                 @if(!empty($escalation) && !empty($escalation->transaction))
-                    <option value="{{ $escalation->transaction_id }}" selected>{{ $escalation->transaction->invoice_no }}</option>
+                    <option value="{{ $escalation->transaction_id }}" selected>{{ $escalation->transaction->invoice_no ?: $escalation->transaction->ref_no }}</option>
                 @endif
             </select>
             <p class="help-block">@lang('crm::lang.escalation_invoice_search_help')</p>
