@@ -15,8 +15,28 @@
     @component('components.filters', ['title' => __('report.filters'), 'closed' => false])
         <div class="col-md-3">
             <div class="form-group">
-                {!! Form::label('location_id',  __('purchase.business_location') . ':') !!}
+                {!! Form::label('location_id',  __('repair::lang.received_at_location') . ':') !!}
                 {!! Form::select('location_id', $business_locations, null, ['class' => 'form-control select2', 'style' => 'width:100%', 'placeholder' => __('lang_v1.all')]); !!}
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="form-group">
+                {!! Form::label('current_place', __('repair::lang.device_current_location') . ':') !!}
+                <select class="form-control select2" id="current_place" name="current_place" style="width:100%">
+                    <option value="">@lang('lang_v1.all')</option>
+                    <optgroup label="@lang('repair::lang.internal')">
+                        @foreach($business_locations as $id => $name)
+                            <option value="internal:{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </optgroup>
+                    @if(!empty($external_locations) && count($external_locations))
+                        <optgroup label="@lang('repair::lang.external')">
+                            @foreach($external_locations as $id => $name)
+                                <option value="external:{{ $id }}">{{ $name }}</option>
+                            @endforeach
+                        </optgroup>
+                    @endif
+                </select>
             </div>
         </div>
         <div class="col-md-3">
@@ -218,6 +238,7 @@
                     }
                 }
                 d.location_id = $('#location_id').val();
+                d.current_place = $('#current_place').val();
                 d.contact_id = $('#contact_id').val();
                 @if(in_array('service_staff' ,$enabled_modules))
                     d.technician = $('#technician').val();
@@ -498,7 +519,7 @@
                 });
             });
 
-            $(document).on('change', '#location_id, #contact_id, #technician', function () {
+            $(document).on('change', '#location_id, #current_place, #contact_id, #technician', function () {
                 if ($(this).attr('id') === 'contact_id') {
                     updateJobSheetViewMode();
                 }

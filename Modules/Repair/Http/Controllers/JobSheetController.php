@@ -20,6 +20,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Modules\Repair\Entities\DeviceModel;
 use Modules\Repair\Entities\DeviceTransfer;
+use Modules\Repair\Entities\ExternalLocation;
 use Modules\Repair\Entities\JobSheet;
 use Modules\Repair\Entities\RepairStatus;
 use Modules\Repair\Utils\RepairUtil;
@@ -154,18 +155,12 @@ class JobSheetController extends Controller
 
             $this->restrictJobSheetsToUser($job_sheets, $business_id, $is_user_admin);
 
-            //filter location by where the device currently is (internal places only)
+            // Received-at / intake location
             if (! empty(request()->get('location_id'))) {
-                $filter_location_id = request()->get('location_id');
-                $job_sheets->whereNull('repair_job_sheets.current_external_location_id')
-                    ->where(function ($query) use ($filter_location_id) {
-                        $query->where('repair_job_sheets.current_location_id', $filter_location_id)
-                            ->orWhere(function ($q) use ($filter_location_id) {
-                                $q->whereNull('repair_job_sheets.current_location_id')
-                                    ->where('repair_job_sheets.location_id', $filter_location_id);
-                            });
-                    });
+                $job_sheets->where('repair_job_sheets.location_id', (int) request()->get('location_id'));
             }
+
+            $this->filterJobSheetsByCurrentPlace($job_sheets, (int) $business_id);
 
 
             $start_date = request()->start_date;
@@ -342,6 +337,7 @@ class JobSheetController extends Controller
         }
 
         $business_locations = BusinessLocation::forDropdown($business_id, false);
+        $external_locations = ExternalLocation::forDropdown($business_id, false);
         $customers = Contact::customersDropdown($business_id, false);
         $status_dropdown = RepairStatus::forDropdown($business_id);
         $job_sheet_statuses = RepairStatus::where('business_id', $business_id)
@@ -361,7 +357,7 @@ class JobSheetController extends Controller
         $repair_settings = $this->repairUtil->getRepairSettings($business_id);
 
         return view('repair::job_sheet.index')
-            ->with(compact('business_locations', 'customers', 'status_dropdown', 'service_staffs', 'is_user_service_staff', 'repair_settings', 'job_sheet_statuses'));
+            ->with(compact('business_locations', 'external_locations', 'customers', 'status_dropdown', 'service_staffs', 'is_user_service_staff', 'repair_settings', 'job_sheet_statuses'));
     }
 
     /**
@@ -1224,6 +1220,50 @@ class JobSheetController extends Controller
         $permitted = $user->permitted_locations();
 
         return $permitted === 'all' || ! empty($permitted);
+    }
+
+    /**
+     * Filter the job-sheet list by where the device currently is (internal or external).
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     */
+    private function filterJobSheetsByCurrentPlace($query, int $business_id): void
+    {
+        $place = (string) request()->get('current_place', '');
+        if ($place === '' || ! preg_match('/^(internal|external):(\d+)$/', $place, $matches)) {
+            return;
+        }
+
+        $place_id = (int) $matches[2];
+
+        if ($matches[1] === 'external') {
+            $exists = ExternalLocation::forBusiness($business_id)->where('id', $place_id)->exists();
+            if (! $exists) {
+                $query->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $query->where('repair_job_sheets.current_external_location_id', $place_id);
+
+            return;
+        }
+
+        $exists = BusinessLocation::where('business_id', $business_id)->where('id', $place_id)->exists();
+        if (! $exists) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereNull('repair_job_sheets.current_external_location_id')
+            ->where(function ($current) use ($place_id) {
+                $current->where('repair_job_sheets.current_location_id', $place_id)
+                    ->orWhere(function ($fallback) use ($place_id) {
+                        $fallback->whereNull('repair_job_sheets.current_location_id')
+                            ->where('repair_job_sheets.location_id', $place_id);
+                    });
+            });
     }
 
     /**

@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\BusinessLocation;
 use App\Contact;
 use App\User;
+use App\Utils\ModuleUtil;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Schema;
+use Modules\Repair\Entities\ExternalLocation;
 use Modules\Repair\Entities\JobSheet;
 use Modules\Repair\Entities\RepairStatus;
 use Modules\Repair\Http\Controllers\DataController;
@@ -185,5 +187,162 @@ class RepairJobSheetCurrentLocationTest extends TestCase
         $this->assertArrayNotHasKey('current_location_id', $first);
         $this->assertArrayNotHasKey('location_id', $first);
         $this->assertArrayNotHasKey('location', $first);
+    }
+
+    public function test_job_sheet_list_shows_current_location_filter(): void
+    {
+        $this->skipIfRepairListUnavailable();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->get('/repair/job-sheet')
+            ->assertOk()
+            ->assertSee('id="current_place"', false)
+            ->assertSee(__('repair::lang.device_current_location'), false)
+            ->assertSee(__('repair::lang.received_at_location'), false);
+    }
+
+    public function test_job_sheet_list_filters_by_current_internal_location(): void
+    {
+        $this->skipIfRepairListUnavailable();
+        [$location, $secondLocation, $contact, $status] = $this->fixtures();
+        if (! $secondLocation) {
+            $this->markTestSkipped('Need two business locations to move a device.');
+        }
+
+        $admin = $this->admin();
+        $moved = JobSheet::create([
+            'business_id' => self::BUSINESS_ID,
+            'location_id' => $location->id,
+            'current_location_id' => $secondLocation->id,
+            'contact_id' => $contact->id,
+            'job_sheet_no' => 'JS-CUR-'.uniqid(),
+            'service_type' => 'carry_in',
+            'serial_no' => 'SN-CUR-'.uniqid(),
+            'status_id' => $status->id,
+            'created_by' => $admin->id,
+        ]);
+        $stayed = JobSheet::create([
+            'business_id' => self::BUSINESS_ID,
+            'location_id' => $location->id,
+            'current_location_id' => $location->id,
+            'contact_id' => $contact->id,
+            'job_sheet_no' => 'JS-CUR-'.uniqid(),
+            'service_type' => 'carry_in',
+            'serial_no' => 'SN-CUR-'.uniqid(),
+            'status_id' => $status->id,
+            'created_by' => $admin->id,
+        ]);
+
+        $atCurrent = $this->listedJobSheetNos($admin, [
+            'current_place' => 'internal:'.$secondLocation->id,
+            'search' => $moved->job_sheet_no,
+        ]);
+        $this->assertStringContainsString($moved->job_sheet_no, $atCurrent);
+        $this->assertStringNotContainsString($stayed->job_sheet_no, $atCurrent);
+
+        $atIntakeCurrent = $this->listedJobSheetNos($admin, [
+            'current_place' => 'internal:'.$location->id,
+            'search' => $moved->job_sheet_no,
+        ]);
+        $this->assertStringNotContainsString($moved->job_sheet_no, $atIntakeCurrent);
+
+        $receivedAtIntake = $this->listedJobSheetNos($admin, [
+            'location_id' => $location->id,
+            'search' => $moved->job_sheet_no,
+        ]);
+        $this->assertStringContainsString($moved->job_sheet_no, $receivedAtIntake);
+    }
+
+    public function test_job_sheet_list_filters_by_current_external_location(): void
+    {
+        $this->skipIfRepairListUnavailable();
+        if (! Schema::hasTable('repair_external_locations')
+            || ! Schema::hasColumn('repair_job_sheets', 'current_external_location_id')) {
+            $this->markTestSkipped('External location tracking is not migrated yet.');
+        }
+
+        [$location, , $contact, $status] = $this->fixtures();
+        $admin = $this->admin();
+        $external = ExternalLocation::create([
+            'business_id' => self::BUSINESS_ID,
+            'name' => 'Partner Workshop '.uniqid(),
+            'is_active' => true,
+            'created_by' => $admin->id,
+        ]);
+
+        $atPartner = JobSheet::create([
+            'business_id' => self::BUSINESS_ID,
+            'location_id' => $location->id,
+            'current_location_id' => null,
+            'current_external_location_id' => $external->id,
+            'contact_id' => $contact->id,
+            'job_sheet_no' => 'JS-EXT-'.uniqid(),
+            'service_type' => 'carry_in',
+            'serial_no' => 'SN-EXT-'.uniqid(),
+            'status_id' => $status->id,
+            'created_by' => $admin->id,
+        ]);
+        $inHouse = JobSheet::create([
+            'business_id' => self::BUSINESS_ID,
+            'location_id' => $location->id,
+            'current_location_id' => $location->id,
+            'contact_id' => $contact->id,
+            'job_sheet_no' => 'JS-EXT-'.uniqid(),
+            'service_type' => 'carry_in',
+            'serial_no' => 'SN-EXT-'.uniqid(),
+            'status_id' => $status->id,
+            'created_by' => $admin->id,
+        ]);
+
+        $listed = $this->listedJobSheetNos($admin, [
+            'current_place' => 'external:'.$external->id,
+            'search' => $atPartner->job_sheet_no,
+        ]);
+        $this->assertStringContainsString($atPartner->job_sheet_no, $listed);
+        $this->assertStringNotContainsString($inHouse->job_sheet_no, $listed);
+
+        $internalListed = $this->listedJobSheetNos($admin, [
+            'current_place' => 'internal:'.$location->id,
+            'search' => $atPartner->job_sheet_no,
+        ]);
+        $this->assertStringNotContainsString($atPartner->job_sheet_no, $internalListed);
+    }
+
+    private function skipIfRepairListUnavailable(): void
+    {
+        $moduleUtil = app(ModuleUtil::class);
+        if ($moduleUtil->isSuperadminInstalled()) {
+            $package = \Modules\Superadmin\Entities\Subscription::active_subscription(self::BUSINESS_ID);
+            if (empty($package) || empty($package['package_details']['repair_module'])) {
+                $this->markTestSkipped('repair_module is not in the active subscription.');
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function listedJobSheetNos(User $admin, array $filters): string
+    {
+        $query = array_merge([
+            'all_statuses' => 1,
+            'draw' => 1,
+            'start' => 0,
+            'length' => 100,
+        ], $filters);
+
+        if (! empty($filters['search'])) {
+            $query['search'] = ['value' => $filters['search']];
+        }
+
+        $response = $this->actingAs($admin)
+            ->getJson('/repair/job-sheet?'.http_build_query($query), [
+                'X-Requested-With' => 'XMLHttpRequest',
+            ]);
+
+        $response->assertOk();
+
+        return collect($response->json('data'))->pluck('job_sheet_no')->implode(' ');
     }
 }
